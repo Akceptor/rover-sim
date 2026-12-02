@@ -11,8 +11,9 @@ test('import subprocess arguments parse southern and western coordinates without
  for(const selected of [{lat:-35.3633515,lon:149.1652412},{lat:40.7,lon:-73.9},{lat:-33.9,lon:-70.7}]){
   const out='C:\\My Simulator\\terrain-cache\\selected.json.tmp';
   const args=terrainImportArguments(selected,out);
-  const {values}=parseArgs({args:args.slice(1),options:{lat:{type:'string'},lon:{type:'string'},name:{type:'string'},out:{type:'string'}}});
+  const {values}=parseArgs({args:args.slice(1),options:{lat:{type:'string'},lon:{type:'string'},name:{type:'string'},out:{type:'string'},'imagery-optional':{type:'boolean'}}});
   assert.equal(Number(values.lat),selected.lat);assert.equal(Number(values.lon),selected.lon);assert.equal(values.out,out);
+  assert.equal(values['imagery-optional'],true);
  }
 });
 test('picked start loads terrain once and reuses validated cached data offline',async()=>{

@@ -26,7 +26,7 @@ Start with `npm run sim -- --mission-planner` or `npm run sim -- --choose-locati
    load keeps the selected coordinates for **Retry terrain**.
 4. In Mission Planner mode, remain disarmed. If SITL is already connected, stop
    and start it after loading; the browser waits for GPS at the selected origin
-   before enabling **Start physics**. The existing copied Extra command line
+   before starting physics automatically. The existing copied Extra command line
    stays valid. There is no need to move Mission Planner's H marker when using
    a browser-map selection.
 

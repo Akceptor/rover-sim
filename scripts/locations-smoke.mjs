@@ -23,10 +23,10 @@ try{
  await page.getByRole('button',{name:'Load location',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#startTerrainStatus').textContent.includes('Lima')&&document.querySelector('#locationSelect').disabled);
  let selected;for(let i=0;i<400;i++){selected=await state();if(selected.connected)break;await delay(100);}
- assert.equal(selected.connected,true,logs);assert.equal(selected.osm.status,'ready','Lima OSM loads from the offline bundle');assert.equal(selected.home.lat,lima.lat);assert.equal(selected.home.lon,lima.lon);assert.equal(selected.weather.timeZone,'America/Lima');assert.equal(selected.running,false);
+ assert.equal(selected.connected,true,logs);assert.equal(selected.osm.status,'ready','Lima OSM loads from the offline bundle');assert.equal(selected.home.lat,lima.lat);assert.equal(selected.home.lon,lima.lon);assert.equal(selected.weather.timeZone,'America/Lima');assert.equal(selected.running,true);
  assert.ok(logs.includes(`Home: ${lima.lat.toFixed(6)} ${lima.lon.toFixed(6)}`),'real SITL starts in the selected region');
  assert.equal(await page.locator('#locationSelect').inputValue(),'lima','selection survives world reinitialization');
- await page.getByRole('button',{name:'Start physics',exact:true}).click();await delay(600);assert.ok((await state()).wheels.every(w=>w.contact));
+ await delay(600);assert.ok((await state()).wheels.every(w=>w.contact));
  await page.getByRole('button',{name:'Chase',exact:true}).click();await delay(400);await page.screenshot({path:'docs/locations.png'});
  await page.setViewportSize({width:390,height:844});await delay(100);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.deepEqual(errors,[]);console.log('Location picker: five bundled presets, Lima selection, actual native SITL home, timezone, wheel contacts and narrow layout passed');

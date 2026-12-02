@@ -41,7 +41,7 @@ if(locationPicker&&(externalStart||args.includes('--flat')||args.includes('--pla
 if(externalStart&&(args.includes('--standalone')||args.includes('--flat')||args.includes('--playground')||!config.mavlink))throw Error('--mission-planner needs MAVLink telemetry and cannot be combined with standalone/flat/playground');
 const mode=args.includes('--standalone')?'standalone':'sitl';
 let environment=loadEnvironment(pendingLocation?{...config,terrain:null}:config,configIndex>=0?args[configIndex+1]:undefined,{flat:pendingLocation||args.includes('--flat'),playground:args.includes('--playground')});
-let overlay=null,overlayMesh=null,worldRevision=0,worldStarted=false,waterSettings=config.osm?.water;
+let overlay=null,overlayMesh=null,worldRevision=0,worldStarted=false,autoStartRevision=null,waterSettings=config.osm?.water;
 let osmStatus={status:environment.terrain&&config.osm!==false?'loading':'disabled',hold:true};
 let physics=await Physics.create(config.vehicle,!pendingLocation&&!args.includes('--flat'),environment.terrain);
 const session=new Session(physics,config);
@@ -74,7 +74,7 @@ const telemetry=new HeartbeatTelemetry(config.mavlink??{});
 let telemetrySocket=null,telemetryPeer=null,parameterSequence=0,lastParameterRequest=-Infinity;
 if(mode==='sitl'&&config.mavlink){
   telemetrySocket=dgram.createSocket('udp4');
-  telemetrySocket.on('message',(bytes,remote)=>{telemetryPeer=remote;telemetry.receive(bytes,performance.now());checkVehicleParameters();checkSelectedGps();void loadPickedStart();});
+  telemetrySocket.on('message',(bytes,remote)=>{telemetryPeer=remote;telemetry.receive(bytes,performance.now());checkVehicleParameters();checkSelectedGps();startReadyWorld();void loadPickedStart();});
   telemetrySocket.on('error',e=>{log('mavlink-error',{message:e.message});telemetrySocket.close();telemetrySocket=null;});
   telemetrySocket.bind(config.mavlink.port,config.mavlink.host,()=>log('mavlink-listening',{port:config.mavlink.port}));
 }
@@ -175,7 +175,7 @@ if(mode==='sitl'){
       const p=decodeActuators(bytes),key=`${remote.address}:${remote.port}`;
       if(pending){if(p.count===pending.count&&key===pending.key)return;return;}
       const first=session.stats.packets===0,restarts=session.stats.restarts;
-      if(first&&config.vehicle.id!=='mn168')beginVehicleVerification(!pendingLocation);
+      if(first&&config.vehicle.id!=='mn168')beginVehicleVerification(!pendingLocation||running);
       const reply=session.receive(p,key,now);if(!reply)return;
       if(session.stats.restarts!==restarts){telemetry.clearParameters();lastParameterRequest=-Infinity;}
       if(!verifyVehicle&&vehicleStatus.status==='ready'&&Object.keys(telemetry.parameterSnapshot()).length)checkVehicleParameters();
@@ -266,11 +266,19 @@ function checkVehicleParameters(){
  }
  if(verifyVehicle&&Object.keys(expected).every(name=>actual[name]!==undefined)){
   verifyVehicle=false;vehicleStatus={status:'ready',message:`${config.vehicle.name} ready · saved output settings verified`};
-  if(vehicleAutoStart&&!startTerrain&&osmStatus.status!=='loading'){running=true;worldStarted=true;session.running=true;}
+  if(vehicleAutoStart&&(!startTerrain||startTerrain.status==='ready'))autoStartRevision=worldRevision;
+  startReadyWorld();
   broadcastWorld();
  }
 }
 function sitlActive(){return performance.now()-session.last<config.timeoutMs||telemetry.snapshot(performance.now()).connected;}
+function startReadyWorld(){
+ if(autoStartRevision!==worldRevision||vehicleStatus.status!=='ready'||osmStatus.status==='loading'||startTerrain&&startTerrain.status!=='ready')return;
+ if(externalStart&&sitlActive()&&telemetry.snapshot(performance.now()).armed!==false)return;
+ autoStartRevision=null;
+ running=true;worldStarted=true;session.running=true;
+ log('running',{running});
+}
 function canRetryTerrain(){
  if(!startTerrain||['loading','ready','restart','verifying'].includes(startTerrain.status))return false;
  const now=performance.now(),armed=telemetry.snapshot(now).armed;
@@ -297,7 +305,7 @@ function checkSelectedGps(){
  if(startTerrain?.status!=='verifying')return;
  const now=performance.now(),p=telemetry.positionSnapshot(now),home=environment.home;
  if(p&&telemetry.snapshot(now).armed===false&&Math.abs(p.lat-home.lat)<.00002&&Math.abs(p.lon-home.lon)<.00002&&Math.abs(p.alt-home.alt)<2){
-  startTerrain={...startTerrain,status:'ready',message:`${selectedPreset(selectedLocation).name} ready · GPS overridden · start physics when ready`};
+  startTerrain={...startTerrain,status:'ready',message:`${selectedPreset(selectedLocation).name} ready · GPS overridden`};
  }
 }
 async function loadPreset(preset){
@@ -331,6 +339,8 @@ async function loadPreset(preset){
     startTerrain={...startTerrain,status:'restart',restartFrom:session.stats.restarts,message:`${preset.name} loaded · stop and start SITL in Mission Planner to apply its GPS coordinates. Keep this page open; no map changes needed.`};
    }else{session.home=terrain.home;session.pendingHome=undefined;}
   }
+  autoStartRevision=revision;
+  startReadyWorld();
   const init=JSON.stringify(initialState());for(const ws of wss.clients)if(ws.readyState===WebSocket.OPEN)ws.send(init);
   log('location-selected',{id:preset.id,home:terrain.home,cached});
  }catch(error){if(!shuttingDown&&revision===worldRevision)startTerrain={status:'error',message:`Location load failed: ${terrainFailureReason(error)}. Use Retry terrain.`,home:preset};}
@@ -356,7 +366,9 @@ async function loadPickedStart(){
   environment={terrain,world:terrainObjects(terrain,overlay,overlayMesh?.water),home,timeZone:config.timeZone??terrain.timeZone??null};
   worldMap=mapData(terrain,overlay,environment.home,overlayMesh?.water);
   weather.close();weather=new LiveWeather(home,{timeZone:environment.timeZone});weather.start();
-  startTerrain={status:'ready',message:'Terrain ready · start physics when ready',home,cached};
+  startTerrain={status:'ready',message:'Terrain ready',home,cached};
+  autoStartRevision=revision;
+  startReadyWorld();
   const init=JSON.stringify(initialState());for(const ws of wss.clients)if(ws.readyState===WebSocket.OPEN)ws.send(init);
   log('terrain-start-ready',{home,cached});
  }catch(error){if(!shuttingDown&&revision===worldRevision){

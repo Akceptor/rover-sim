@@ -45,8 +45,8 @@ then follow that location. The normal `npm run sim` bundled-map workflow is unch
    fails, use **Retry terrain** below the view after fixing the connection or
    telemetry issue. The backend and SITL stay running; no restart is needed for
    retries. The button is disabled while loading or without disarmed telemetry.
-5. When **Terrain ready** appears, click **Start physics** in the browser, then
-   arm/drive through Mission Planner as usual. The camera stream remains
+5. When **Terrain ready** appears and physics starts automatically, arm and drive
+   through Mission Planner as usual. The camera stream remains
    `http://127.0.0.1:8090/camera.mjpg`.
 
 Existing EEPROM settings can override defaults. If start detection remains at

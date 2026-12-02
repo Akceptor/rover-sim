@@ -38,7 +38,7 @@ try{
    await page.waitForFunction(()=>document.querySelector('#startTerrainStatus').textContent.includes('ready'));
    assert.notEqual(await page.locator('#landscape').textContent(),'Loading landscape');
    assert.match(await page.locator('#landscape').textContent(),/960 m/);
-   await page.getByRole('button',{name:'Start physics',exact:true}).click();
+   await page.getByRole('button',{name:'Stop physics',exact:true}).waitFor();
    await page.waitForFunction(()=>Number(document.querySelector('#time').textContent)>0);
    await page.getByRole('button',{name:'Settings',exact:true}).click();
    await page.getByRole('button',{name:'Start video',exact:true}).click();

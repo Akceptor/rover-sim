@@ -33,6 +33,7 @@ try{
  const terrain={version:1,name:'Offline map retry',home,size:5,spacing:5,heights:Array(25).fill(0),attribution:'Synthetic fixture',sources:{elevation:{gapFill:{filledCells:49,totalCells:4624,maxRadiusMetres:30,maxMissingFraction:.05}}}};
  await fs.mkdir(config.terrainCacheDir,{recursive:true});await fs.writeFile(path.join(config.terrainCacheDir,`${home.lat.toFixed(7)}_${home.lon.toFixed(7)}.json`),JSON.stringify(terrain));
  await page.locator('#retryTerrain').click();await page.waitForFunction(()=>document.querySelector('#startTerrainStatus').textContent.includes('ready'));
- const ready=await state();assert.deepEqual(ready.home,home);assert.equal(ready.running,false);assert.equal(await page.locator('#retryTerrain').isVisible(),false);assert.equal(await page.locator('#terrainWarning').isVisible(),true);assert.match(await page.locator('#terrainWarning').textContent(),/⚠ 1.06%/);assert.deepEqual(errors,[]);
- console.log('Map retry before SITL: concise failure, enabled retry, cached recovery and held physics passed offline');
+ await page.locator('#retryTerrain').waitFor({state:'hidden'});
+ const ready=await state();assert.deepEqual(ready.home,home);assert.equal(ready.running,true);assert.equal(await page.locator('#terrainWarning').isVisible(),true);assert.match(await page.locator('#terrainWarning').textContent(),/⚠ 1.06%/);assert.deepEqual(errors,[]);
+ console.log('Map retry before SITL: concise failure, enabled retry, cached recovery and automatic physics startup passed offline');
 }finally{await browser?.close();await group.stop();await fs.rm(temp,{recursive:true,force:true});}

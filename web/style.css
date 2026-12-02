@@ -160,7 +160,7 @@ html[data-camera-output] .environment-status{display:none}
 .load-window-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .load-window-heading .view-title{font-size:.75rem;letter-spacing:.08em;color:var(--muted)}
 .load-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;margin-bottom:8px}
-.load-row[hidden]{display:none}
+.load-row[hidden],#retryTerrain[hidden]{display:none}
 .load-log-content{display:flex;align-items:baseline;gap:10px;flex:1;min-width:0;overflow:hidden}
 .load-log-tag{font-size:.6875rem;font-weight:600;letter-spacing:.05em;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:2px 6px;flex-shrink:0}
 .load-log-text{margin:0;font-family:ui-monospace,monospace;font-size:.75rem;color:var(--text);word-break:break-word}
@@ -205,7 +205,14 @@ button:disabled{opacity:.5;cursor:default}
 .map-panel .location-picker label{flex-basis:100%}
 .map-panel .location-picker button{flex:1}
 .rover-map-icon{background:none;border:0}
-.rover-bearing{display:grid;place-items:center;width:26px;height:26px;color:#1259b0;text-shadow:0 0 2px #fff,0 0 4px #fff;font-size:26px;line-height:1;transform-origin:center}
+.rover-bearing{position:relative;display:block;width:26px;height:32px;transform-origin:center;filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff)}
+.rover-bearing::before,.rover-bearing::after{content:"";position:absolute;left:2px;width:5px;height:8px;border-radius:2px;background:#172338;box-shadow:17px 0 #172338}
+.rover-bearing::before{top:5px}
+.rover-bearing::after{bottom:4px}
+.rover-map-front,.rover-map-cabin,.rover-map-rear{position:absolute;z-index:1;left:6px;width:14px;box-sizing:border-box;border:1px solid #142945;background:#1761a9}
+.rover-map-front{top:2px;height:10px;border-radius:6px 6px 0 0;background:linear-gradient(to bottom,#ffe78e 0 3px,#1761a9 3px)}
+.rover-map-cabin{top:11px;height:11px;background:#a0d4f4;border-inline-width:2px}
+.rover-map-rear{top:21px;height:9px;border-radius:0 0 2px 2px;background:linear-gradient(to top,#ff7365 0 3px,#1761a9 3px)}
 #locationMap .leaflet-control-attribution{font-size:10px;background:#ffffffe6;color:#243b4c}
 #locationMap .leaflet-control-attribution a{color:#175487}
 @media(max-width:1000px){.view-stage{grid-template-columns:minmax(0,1fr)}.map-panel{width:min(100%,560px);justify-self:center}.view-stage #viewport{aspect-ratio:16/9;min-height:230px}}

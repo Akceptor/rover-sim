@@ -109,9 +109,13 @@ weighting of original valid neighbours within two source cells (30 m for GEM-15)
 At most 5% of the fetched elevation window may be missing; every repaired cell
 must have original valid data within that radius. Measured cells remain unchanged,
 and the output records the repair count, method and limits in
-`sources.elevation.gapFill`. The cockpit shows the approximated source percentage with one warning sign below 4%, two from 4%, and three at 5%. Larger elevation gaps, missing colour samples and
-patches crossing a raster tile boundary are rejected. Choose a smaller patch or
-move the centre in those cases. Only UTM rasters are supported. The image is one scene,
+`sources.elevation.gapFill`. The cockpit shows the approximated source percentage with one warning sign below 4%, two from 4%, and three at 5%.
+When GEM-15 coverage is missing or insufficient, the importer tries
+[Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) at the same
+coordinates. The fallback uses a single 30 m surface model for the whole patch,
+so buildings and vegetation can influence elevations. Metadata records the source,
+the EGM2008 vertical datum and the fallback reason. The patch still needs valid
+samples within a single tile for each raster. The image is one scene,
 so seasons, clouds and image boundaries may affect its appearance. The default
 output is the bundled Feofaniya file; pass `--out` to keep that example unchanged.
 

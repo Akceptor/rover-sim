@@ -78,13 +78,12 @@ test('failed OSM leaves terrain usable; retry after physics starts caches but de
  assert.equal((await fs.readdir(s.config.osm.cacheDir)).length,1);
  }finally{await s.close();}
 });
-test('retry before first Start physics installs overlay while held and allows starting afterward',async()=>{
+test('successful OSM retry after automatic startup is deferred',async()=>{
  const s=await launch({picker:true});try{
  s.send({type:'selectLocation',id:'kyiv'});await until(()=>s.requests()===1);s.reply(504);
- await until(async()=>(await s.state()).startTerrain.status==='ready');assert.equal((await s.state()).running,false);
- s.send({type:'retryOsm'});await until(()=>s.requests()===2);s.send({type:'running',value:true});await delay(50);assert.equal((await s.state()).running,false);
- s.reply(200,{elements:[]});await until(async()=>(await s.state()).osm.status==='empty');assert.equal((await s.state()).running,false);
- s.send({type:'running',value:true});await until(async()=>(await s.state()).running);
+ await until(async()=>(await s.state()).startTerrain.status==='ready');assert.equal((await s.state()).running,true);
+ s.send({type:'retryOsm'});await until(()=>s.requests()===2);
+ s.reply(200,{elements:[]});await until(async()=>(await s.state()).osm.status==='deferred');assert.equal((await s.state()).running,true);
  }finally{await s.close();}
 });
 test('Custom Mission Planner uses the selected terrain origin and rejects arming during delayed OSM loading',async()=>{
@@ -102,6 +101,6 @@ test('Custom Mission Planner uses the selected terrain origin and rejects arming
   armed=false;telemetry();await until(async()=>(await s.state()).autopilot.armed===false);s.send({type:'retryTerrain'});
   // The rejected installation still cached the valid empty response; retry must reuse it offline.
   const ready=await until(async()=>{const state=await s.state();return state.startTerrain.status==='ready'&&state;});
-  assert.equal(ready.home.lat,50.3375);assert.equal(ready.home.lon,30.475);assert.equal(ready.running,false);assert.equal(ready.osm.status,'empty');assert.equal(ready.osm.cached,true);assert.equal(s.requests(),1);
+  assert.equal(ready.home.lat,50.3375);assert.equal(ready.home.lon,30.475);assert.equal(ready.running,true);assert.equal(ready.osm.status,'empty');assert.equal(ready.osm.cached,true);assert.equal(s.requests(),1);
  }finally{clearInterval(timer);udp.close();await s.close();}
 });

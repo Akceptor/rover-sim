@@ -4,6 +4,16 @@ import * as water from '../src/water.js';
 import {prepareWater} from '../src/water-geometry.js';
 const terrain=(size=5,spacing=1,fn=()=>0)=>({size,spacing,heights:Array.from({length:size*size},(_,k)=>fn(Math.floor(k/size)*spacing-(size-1)*spacing/2,k%size*spacing-(size-1)*spacing/2))});
 const polygon=(id='pond',outer=[[-1,-1],[1,-1],[1,1],[-1,1]],holes=[])=>({id,type:'pond',outer,holes,depth:null,seasonal:false});
+test('mapped lake takes precedence over a conflicting Copernicus surface and preserves its island',()=>{
+ const t={...terrain(9,1,x=>Math.abs(x)),sources:{elevation:{dataset:'Copernicus DEM GLO-30',model:'digital surface model'}}};
+ const lake={...polygon('lake',[[-3,-3],[3,-3],[3,3],[-3,3]],[[[-.5,-.5],[-.5,.5],[.5,.5],[.5,-.5]]]),type:'lake'};
+ const prepared=prepareWater({water:[lake]},t),at=water.createWaterIndex(prepared,t);
+ assert.equal(prepared.features[0].terrainFollowing,true);
+ assert.equal(at(2,0).id,'lake');
+ assert.ok(Math.abs(at(2,0).surfaceY-2.05)<1e-8);
+ assert.equal(at(0,0),null);
+ assert.equal(at(3.5,0),null);
+});
 test('water settings and legacy fallback preserve authoritative empty water',()=>{
  assert.deepEqual(water.normalizeWaterSettings(),{maxCrossingDepth:.2});
  for(const value of [null,[],{bad:1},{maxCrossingDepth:NaN},{maxCrossingDepth:-1},{maxCrossingDepth:3}])assert.throws(()=>water.normalizeWaterSettings(value));

@@ -20,21 +20,21 @@ try{
  await page.waitForFunction(()=>!document.querySelector('#loadLocation').disabled);
  await page.selectOption('#locationSelect','kyiv');await page.locator('#loadLocation').click();
  await page.waitForFunction(()=>document.querySelector('#landscape').textContent.includes('Kyiv'));
- await page.waitForFunction(()=>!document.querySelector('#loadLocation').disabled,{},{timeout:3000});
- await page.getByRole('button',{name:'Start physics',exact:true}).click();
+ await page.getByRole('button',{name:'Stop physics',exact:true}).waitFor();
  await page.waitForFunction(()=>document.querySelector('#loadLocation').disabled);
  assert.equal((await state()).running,true);
  await page.getByRole('button',{name:'Stop physics',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#loadLocation').disabled);
  await page.selectOption('#locationSelect','lima');await page.locator('#loadLocation').click();
  await page.waitForFunction(()=>document.querySelector('#landscape').textContent.includes('Lima'));
+ await page.getByRole('button',{name:'Stop physics',exact:true}).waitFor();
+ const changed=await state();assert.equal(changed.selectedLocation,'lima');assert.equal(changed.running,true);
+ await page.getByRole('button',{name:'Stop physics',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#loadLocation').disabled);
- const changed=await state();assert.equal(changed.selectedLocation,'lima');assert.equal(changed.running,false);
  // Reload the same location, including after the first drive has completed.
  await page.locator('#loadLocation').click();
  await page.waitForFunction(async revision=>(await fetch('/api/state').then(r=>r.json())).worldRevision>revision,changed.worldRevision);
- await page.waitForFunction(()=>!document.querySelector('#loadLocation').disabled);
- await page.getByRole('button',{name:'Start physics',exact:true}).click();await page.getByRole('button',{name:'Stop physics',exact:true}).click();
+ await page.getByRole('button',{name:'Stop physics',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#loadLocation').disabled);
  await fs.mkdir('.run/location-reload',{recursive:true});await page.screenshot({path:'.run/location-reload/stopped.png'});
  assert.deepEqual(errors,[]);console.log('Standalone location reload: first load, drive/stop, second preset, same-preset reload and drive again passed');

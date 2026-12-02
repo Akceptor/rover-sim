@@ -30,8 +30,8 @@ Run `npm.cmd run sim -- --choose-location` in Windows, or double-click
 `start-location-picker.cmd`. On macOS/Linux use `npm run sim -- --choose-location`.
 Open `http://127.0.0.1:8090`, select a **Location**, and click **Load
 location**. The launcher waits for that choice before starting SITL with the
-selected terrain's latitude, longitude and elevation. Then click **Start physics**
-and drive through Mission Planner as usual.
+selected terrain's latitude, longitude and elevation. Physics starts
+automatically when the world is ready. Drive through Mission Planner as usual.
 
 All five terrain patches and satellite colours are committed in `assets/terrain/`.
 The picker does not need a download or a populated runtime cache. Weather still

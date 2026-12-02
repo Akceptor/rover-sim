@@ -20,7 +20,7 @@ On macOS/Linux, use `npm` in place of `npm.cmd` throughout.
 npm.cmd run standalone
 ```
 
-The launcher opens [http://127.0.0.1:8090](http://127.0.0.1:8090) automatically. Append `-- --no-open` to leave the visible HUD closed and open the URL manually. This command skips the background camera stream with `--no-video`; the visible HUD still opens. Click the view to focus it, then use **W/S** or **↑/↓** for forward, brake and reverse, and **A/D** or **←/→** to steer. Pick a starting location from the dropdown first, then press **Start physics**. To skip the picker and load the configured terrain, run `node src/server.js --standalone`.
+The launcher opens [http://127.0.0.1:8090](http://127.0.0.1:8090) automatically. Append `-- --no-open` to leave the visible HUD closed and open the URL manually. This command skips the background camera stream with `--no-video`; the visible HUD still opens. Click the view to focus it, then use **W/S** or **↑/↓** for forward, brake and reverse, and **A/D** or **←/→** to steer. Pick and load a starting location. Physics starts automatically once the world is ready. To skip the picker and load the configured terrain, run `node src/server.js --standalone`.
 
 ## Start with ArduRover SITL
 
@@ -73,9 +73,9 @@ npm.cmd run sim -- --mission-planner
 2. Open the **Simulation** tab in Mission Planner and paste the copied line into **Extra command line**. These arguments tell ArduRover SITL to use Rover Sim as its physics backend.
 3. Choose the location in the browser. To pick directly on the square map beside FPV, click a start and then **Load location** (**Custom · browser map**). For **Custom · Mission Planner**, move the **H / home marker** on the Mission Planner map to the desired start. For a bundled map, select a preset in the browser and click **Load location**.
 4. In Mission Planner, set heading to **0**, leave **Wipe** unchecked, and click **Rover** to launch SITL with the extra arguments.
-5. Stay disarmed while the terrain loads. When the browser shows **Terrain ready**, click **Start physics**, then arm in Mission Planner.
+5. Stay disarmed while the terrain loads. When the browser shows **Terrain ready** and physics is running, arm in Mission Planner.
 
-The five bundled terrain presets work offline. A custom location downloads terrain on the first visit and reuses the cached patch on subsequent visits to the same coordinates. If loading fails, click **Retry terrain** in the browser.
+The five bundled terrain presets work offline. A custom location downloads terrain on the first visit and reuses the cached patch on subsequent visits to the same coordinates. If loading fails, click **Retry terrain** in the browser to try the same coordinates again. If both elevation sources lack coverage for the patch, choose another start.
 
 If SITL is already connected when you change the location in the browser, disarm and restart SITL from Mission Planner with the same extra command line.
 
@@ -89,9 +89,9 @@ Run `npm.cmd ci` after updating to install the bundled map library. Basemap tile
 
 ## Terrain, weather and internet access
 
-- **Elevation** comes from Google GEM-15, a 15 m bare-earth elevation model. The browser and physics use the same terrain mesh.
+- **Elevation** normally comes from Google GEM-15, a 15 m bare-earth elevation model. When its coverage is missing or insufficient, the importer automatically tries Copernicus GLO-30 at the same coordinates. This 30 m surface model can include buildings and vegetation in its elevation values. The browser and physics use the same terrain mesh.
 - **Ground colours** come from historical Copernicus Sentinel-2 imagery. The simulator generates trees, rocks and close-up surface detail.
-- **Bundled presets work offline** after installation. A new custom start needs internet access and available source coverage. The importer fetches elevation from Google Cloud Storage and looks up Sentinel-2 scenes through Element 84 Earth Search. Valid patches are saved under `.run/terrain-cache/` for offline reuse at the same coordinates.
+- **Bundled presets work offline** after installation. A new custom start needs internet access and available elevation coverage. The importer fetches GEM-15 from Google Cloud Storage or Copernicus GLO-30 from AWS and looks up Sentinel-2 scenes through Element 84 Earth Search. If imagery is unavailable or has missing pixels, custom starts use procedural ground colour. Valid patches are saved under `.run/terrain-cache/` for offline reuse at the same coordinates.
 - **Weather** comes from Open-Meteo and updates every 15 minutes when available. Weather affects the camera view. Local time and sun position drive day/night lighting, which also works offline. The data requests require no API keys.
 
 [Terrain sources, attribution and importer](docs/terrain.md) · [Weather and local time](docs/weather.md) · [Launcher options](docs/launcher.md)

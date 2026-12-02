@@ -5,6 +5,7 @@ import {waterFeatures} from './water.js';
 
 const MAX_TRIANGLES=200000,MAX_WORK=4000000,EPS=1e-10;
 const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+const doubleArea=poly=>Math.abs(poly.reduce((sum,p,k)=>sum+p[0]*poly[(k+1)%poly.length][1]-p[1]*poly[(k+1)%poly.length][0],0));
 // Sutherland-Hodgman clipping, retaining an interpolated crossing exactly.
 function clip(poly,distance){
  const out=[];if(!poly.length)return out;
@@ -39,6 +40,7 @@ export function prepareWater(overlay,terrain){
  let work=0,total=0;
  const spend=(amount=1)=>{work+=amount;if(work>MAX_WORK)throw Error('Water preparation budget exceeded');};
  const sources=waterFeatures(overlay)??[];
+ const surfaceModel=terrain.sources?.elevation?.model==='digital surface model';
  // Polygon metadata and islands override independently mapped centerlines.
  // Mask the complete outer domain, including its dry holes and clipped banks.
  const masks=[];
@@ -79,40 +81,48 @@ export function prepareWater(overlay,terrain){
   if(work>MAX_WORK){result.omitted++;continue;}
   try{
    let underfilled=false;
-   const vertices=[],flat=!!f.outer&&f.type!=='river',height=flat?level(f):null;
+   const flat=!!f.outer&&f.type!=='river',height=flat?level(f):null;
    let triangles=[];
    if(f.outer){spend(f.outer.length+(f.holes??[]).reduce((s,h)=>s+h.length,0));triangles=triangulate(f.outer,f.holes??[]);}
    else for(let i=1;i<f.points.length;i++){
     spend();const a=f.points[i-1],b=f.points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!length)continue;
     const dx=-(b[1]-a[1])*f.width/(2*length),dz=(b[0]-a[0])*f.width/(2*length),p=[a[0]+dx,a[1]+dz],q=[a[0]-dx,a[1]-dz],r=[b[0]+dx,b[1]+dz],s=[b[0]-dx,b[1]-dz];triangles.push([p,q,r],[q,s,r]);
    }
-   for(const tri of triangles){
-    spend();let fragments=[patch(tri)];
-    if(!f.outer)for(const hole of masks){
-     const [a,b,c,d]=hole.bounds,next=[];
-     for(const poly of fragments){spend();const [x0,z0,x1,z1]=bounds(poly);if(x1<a||x0>c||z1<b||z0>d)next.push(poly);else next.push(...subtract(poly,hole.triangle));}fragments=next;
-    }
-    for(const poly of fragments){if(poly.length<3)continue;const [x0,z0,x1,z1]=bounds(poly),cell=v=>Math.max(0,Math.min(n-1,Math.floor((v+half)/spacing)));
-     for(let i=cell(x0);i<=cell(x1);i++)for(let j=cell(z0);j<=cell(z1);j++){
-      spend();const x=i*spacing-half,z=j*spacing-half,a=[x,z],b=[x,z+spacing],c=[x+spacing,z],d=[x+spacing,z+spacing];
-      for(const ground of [[a,b,c],[b,d,c]]){
-       let clipped=convex(poly,ground);if(flat){
-        const area=clipped.reduce((sum,p,k)=>sum+p[0]*clipped[(k+1)%clipped.length][1]-p[1]*clipped[(k+1)%clipped.length][0],0);
-        if(Math.abs(area)>EPS&&clipped.some(p=>terrainHeight(terrain,...p)>height+1e-8))underfilled=true;
-        clipped=clip(clipped,p=>height-terrainHeight(terrain,...p));
-       }
-       for(let k=1;k<clipped.length-1;k++){
-        const triangle=[clipped[0],clipped[k],clipped[k+1]];if(Math.abs(cross(...triangle))<EPS)continue;
-        if(total+vertices.length/9+1>MAX_TRIANGLES)throw Error('Water triangle budget exceeded');
-        // Counterclockwise viewed from above (+Y).
-        if(cross(...triangle)>0)triangle.reverse();
-        for(const p of triangle)vertices.push(p[0],flat?height:terrainHeight(terrain,...p)+.05,p[1]);
+   function buildSurface(levelWater){
+    const vertices=[];
+    for(const tri of triangles){
+     spend();let fragments=[patch(tri)];
+     if(!f.outer)for(const hole of masks){
+      const [a,b,c,d]=hole.bounds,next=[];
+      for(const poly of fragments){spend();const [x0,z0,x1,z1]=bounds(poly);if(x1<a||x0>c||z1<b||z0>d)next.push(poly);else next.push(...subtract(poly,hole.triangle));}fragments=next;
+     }
+     for(const poly of fragments){if(poly.length<3)continue;const [x0,z0,x1,z1]=bounds(poly),cell=v=>Math.max(0,Math.min(n-1,Math.floor((v+half)/spacing)));
+      for(let i=cell(x0);i<=cell(x1);i++)for(let j=cell(z0);j<=cell(z1);j++){
+       spend();const x=i*spacing-half,z=j*spacing-half,a=[x,z],b=[x,z+spacing],c=[x+spacing,z],d=[x+spacing,z+spacing];
+       for(const ground of [[a,b,c],[b,d,c]]){
+        let clipped=convex(poly,ground);if(levelWater){
+         if(doubleArea(clipped)>EPS&&clipped.some(p=>terrainHeight(terrain,...p)>height+1e-8))underfilled=true;
+         clipped=clip(clipped,p=>height-terrainHeight(terrain,...p));
+        }
+        for(let k=1;k<clipped.length-1;k++){
+         const triangle=[clipped[0],clipped[k],clipped[k+1]];if(Math.abs(cross(...triangle))<EPS)continue;
+         if(total+vertices.length/9+1>MAX_TRIANGLES)throw Error('Water triangle budget exceeded');
+         // Counterclockwise viewed from above (+Y).
+         if(cross(...triangle)>0)triangle.reverse();
+         for(const p of triangle)vertices.push(p[0],levelWater?height:terrainHeight(terrain,...p)+.05,p[1]);
+        }
        }
       }
      }
     }
+    return vertices;
    }
-   if(vertices.length){result.features.push({id:f.id,type:f.type,depth:f.depth,seasonal:f.seasonal,vertices});total+=vertices.length/9;}
+   let vertices=buildSurface(flat),terrainFollowing=false;
+   // Preserve the mapped footprint where a coarse surface model intersects the inferred level.
+   if(surfaceModel&&flat&&underfilled){
+    try{vertices=buildSurface(false);terrainFollowing=true;}catch{/* Keep the level surface if the fallback exceeds the budget. */}
+   }
+   if(vertices.length){result.features.push({id:f.id,type:f.type,depth:f.depth,seasonal:f.seasonal,vertices,...(terrainFollowing?{terrainFollowing:true}:{})});total+=vertices.length/9;}
    if((f.outer&&!vertices.length)||underfilled)result.mismatched++;
   }catch{result.omitted++;}
  }

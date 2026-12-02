@@ -28,7 +28,7 @@ try{
  await page.selectOption('#locationSelect','lima');await page.locator('#loadLocation').click();
  await until(s=>s.startTerrain.status==='ready');await start();
  const lima=await until(s=>s.autopilot?.position&&Math.abs(s.autopilot.position.lat-limaPreset.lat)<.00002&&Math.abs(s.autopilot.position.lon-limaPreset.lon)<.00002);
- assert.equal(lima.home.lat,limaPreset.lat);assert.equal(lima.weather.timeZone,'America/Lima');assert.ok(Math.abs(lima.autopilot.position.alt-lima.home.alt)<2);assert.equal(lima.running,false);
+ assert.equal(lima.home.lat,limaPreset.lat);assert.equal(lima.weather.timeZone,'America/Lima');assert.ok(Math.abs(lima.autopilot.position.alt-lima.home.alt)<2);assert.equal(lima.running,true);
  // A live selection must hold the old GPS until a new SITL session starts.
  const control=new WebSocket(url.replace('http:','ws:'),{origin:url});await once(control,'open');control.send(JSON.stringify({type:'selectLocation',id:'map',lat:49.88,lon:24.055}));control.close();await until(s=>s.startTerrain.status==='restart');assert.equal((await state()).selectedLocation,'map');
  await page.waitForFunction(()=>document.querySelector('#run').disabled,{},{timeout:10000});await delay(1200);
@@ -36,7 +36,7 @@ try{
  await sitl.stop();await delay(config.timeoutMs+100);await start();
  const lviv=await until(s=>s.startTerrain.status==='ready'&&s.autopilot?.position&&Math.abs(s.autopilot.position.lat-49.88)<.00002);
  assert.ok(Math.abs(lviv.autopilot.position.lon-24.055)<.00002);assert.equal(lviv.weather.timeZone,'Europe/Kyiv');
- await page.locator('#run').click();await delay(600);assert.ok((await state()).wheels.every(w=>w.contact));await page.locator('#run').click();
+ assert.equal(lviv.running,true);await delay(600);assert.ok((await state()).wheels.every(w=>w.contact));
  // Returning to Custom must stop overriding GPS and read the next MP start.
  await page.selectOption('#locationSelect','custom');await page.locator('#loadLocation').click();await until(s=>s.startTerrain.status==='restart');
  await sitl.stop();await delay(config.timeoutMs+100);await start({lat:50.3375,lon:30.475,alt:184.16});

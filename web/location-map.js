@@ -30,7 +30,12 @@ function buildLocationMap({onPick}){
  const status=()=>{tileStatus.textContent=tileFailed?'Basemap unavailable · loaded roads and buildings remain visible':'OpenStreetMap · drag to pan, scroll to zoom';};
  tiles.on('loading',()=>{tileFailed=false;});tiles.on('tileerror',()=>{tileFailed=true;status();});tiles.on('load',status);status();
  const renderer=L.canvas({padding:.25}),features=L.layerGroup().addTo(map);
- const rover=L.marker([50.3375,30.475],{interactive:false,keyboard:false,zIndexOffset:1000,icon:L.divIcon({className:'rover-map-icon',html:'<span class="rover-bearing">▲</span>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map);
+ const roverIcon=L.divIcon({
+  className:'rover-map-icon',
+  html:'<span class="rover-bearing" role="img" aria-label="Rover heading"><span class="rover-map-front"></span><span class="rover-map-cabin"></span><span class="rover-map-rear"></span></span>',
+  iconSize:[26,32],iconAnchor:[13,16]
+ });
+ const rover=L.marker([50.3375,30.475],{interactive:false,keyboard:false,zIndexOffset:1000,icon:roverIcon}).addTo(map);
  let target=null;
  function select(point,pan=true){
   if(target){map.removeLayer(target);target=null;}
@@ -56,7 +61,7 @@ function buildLocationMap({onPick}){
   },
   select,
   setPicking(enabled,message){picking=enabled;element.classList.toggle('can-pick',enabled);const text=message||(enabled?'Click a start, then Load location.':'Map preview · location selection is unavailable.');if(hint.textContent!==text)hint.textContent=text;},
-  update(state){if(state.wallTime===lastTime)return;lastTime=state.wallTime;const p=state.mapPosition??home;if(p){rover.setLatLng([p.lat,p.lon]);const arrow=rover.getElement()?.firstElementChild;if(arrow)arrow.style.transform=`rotate(${state.heading??0}deg)`;}},
+  update(state){if(state.wallTime===lastTime)return;lastTime=state.wallTime;const p=state.mapPosition??home;if(p){rover.setLatLng([p.lat,p.lon]);const bearing=rover.getElement()?.firstElementChild;if(bearing)bearing.style.transform=`rotate(${state.heading??0}deg)`;}},
   destroy(){resize.disconnect();map.remove();}
  };
  }catch(error){resize?.disconnect();map.remove();throw error;}

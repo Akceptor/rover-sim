@@ -1,3 +1,5 @@
+export class ElevationCoverageError extends Error {}
+
 // GEM-15 masks some small areas. Estimate only sparse, local elevation voids;
 // never extend repairs through other estimated cells or across large gaps.
 export function fillSmallElevationGaps(source,width,height,nodata){
@@ -6,7 +8,7 @@ export function fillSmallElevationGaps(source,width,height,nodata){
  for(let k=0;k<source.length;k++)if(!valid(source[k]))missing.push(k);
  const maxRadiusCells=2,maxMissingFraction=.05;
  if(!missing.length)return {values:source,filledCells:0,maxRadiusCells,maxMissingFraction};
- if(missing.length>source.length*maxMissingFraction)throw Error('Source has too much missing elevation data in this patch; choose a different centre');
+ if(missing.length>source.length*maxMissingFraction)throw new ElevationCoverageError('Source has too much missing elevation data in this patch');
  const values=new Float32Array(source);
  for(const k of missing){
   const x=k%width,y=Math.floor(k/width);let weighted=0,weights=0;
@@ -16,7 +18,7 @@ export function fillSmallElevationGaps(source,width,height,nodata){
    const value=source[ny*width+nx];if(!valid(value))continue;
    const weight=1/distance;weighted+=value*weight;weights+=weight;
   }
-  if(!weights)throw Error('Source missing elevation area is too wide to estimate locally; choose a different centre');
+  if(!weights)throw new ElevationCoverageError('Source missing elevation area is too wide to estimate locally');
   values[k]=weighted/weights;
  }
  return {values,filledCells:missing.length,maxRadiusCells,maxMissingFraction};

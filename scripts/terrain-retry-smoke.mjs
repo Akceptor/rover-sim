@@ -28,6 +28,8 @@ try{
  await send('fd0f0000000101210000e803000098e4001eb01d2a1260cf026c8f');await send(disarmed);
  await page.getByRole('button',{name:'Retry terrain',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#startTerrainStatus').textContent.includes('Terrain ready'));
- const ready=await state();assert.equal(ready.running,false);assert.equal(ready.home.lat,50.3375);assert.equal(await page.locator('#retryTerrain').isVisible(),false);assert.equal(await page.locator('#run').isEnabled(),true);
- assert.deepEqual(errors,[]);console.log('Terrain retry UI: failure, readable error, disarmed retry button, narrow layout, loaded terrain and held physics passed without page/backend restart');
+ await page.locator('#retryTerrain').waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Stop physics',exact:true}).waitFor();
+ const ready=await state();assert.equal(ready.running,true);assert.equal(ready.home.lat,50.3375);assert.equal(await page.locator('#run').isEnabled(),true);
+ assert.deepEqual(errors,[]);console.log('Terrain retry UI: failure, readable error, disarmed retry button, narrow layout, loaded terrain and automatic physics startup passed without page/backend restart');
 }finally{udp.close();await browser?.close();await group.stop();await fs.rm(temp,{recursive:true,force:true});}

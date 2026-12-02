@@ -31,7 +31,7 @@ test('startup dropdown loads a preset before SITL connects and keeps it locked a
   await delay(s.config.timeoutMs);
   ws.send(JSON.stringify({type:'selectLocation',id:'kyiv'}));
   let ready;for(let i=0;i<100;i++){ready=await s.state();if(ready.startTerrain.status==='ready')break;await delay(20);}
-  assert.equal(ready.startTerrain.status,'ready');assert.equal(ready.selectedLocation,'kyiv');assert.equal(ready.home.lat,50.3375);assert.equal(ready.weather.timeZone,'Europe/Kyiv');assert.equal(ready.running,false);
+  assert.equal(ready.startTerrain.status,'ready');assert.equal(ready.selectedLocation,'kyiv');assert.equal(ready.home.lat,50.3375);assert.equal(ready.weather.timeZone,'Europe/Kyiv');assert.equal(ready.running,true);
   ws.send(JSON.stringify({type:'selectLocation',id:'lima'}));await delay(50);assert.equal((await s.state()).selectedLocation,'kyiv','selected origin cannot change while launcher may be starting SITL');
  }finally{ws?.terminate();unexpectedSITL.close();await s.close();}
 });
@@ -55,21 +55,21 @@ test('standalone location picker can reload and change locations after physics s
  try{
   ws=await s.socket();ws.send(JSON.stringify({type:'selectLocation',id:'kyiv'}));
   const first=await waitFor(s=>s.startTerrain.status==='ready');
-  ws.send(JSON.stringify({type:'running',value:true}));
-  await waitFor(s=>s.running);
+  assert.equal(first.running,true);
   // A load request while driving must not replace the active world.
   ws.send(JSON.stringify({type:'selectLocation',id:'lima'}));await delay(50);
   assert.equal((await s.state()).selectedLocation,'kyiv');
   ws.send(JSON.stringify({type:'running',value:false}));await waitFor(s=>!s.running);
   ws.send(JSON.stringify({type:'selectLocation',id:'lima'}));
   const next=await waitFor(s=>s.startTerrain.status==='ready'&&s.selectedLocation==='lima');
-  assert.equal(next.running,false);assert.ok(next.worldRevision>first.worldRevision);assert.equal(next.home.lat,findLocation('lima').lat);
+  assert.equal(next.running,true);assert.ok(next.worldRevision>first.worldRevision);assert.equal(next.home.lat,findLocation('lima').lat);
+  ws.send(JSON.stringify({type:'running',value:false}));await waitFor(s=>!s.running);
   ws.send(JSON.stringify({type:'selectLocation',id:'lima'}));
   const reloaded=await waitFor(s=>s.startTerrain.status==='ready'&&s.worldRevision>next.worldRevision);
-  assert.equal(reloaded.running,false);assert.equal(reloaded.selectedLocation,'lima');
+  assert.equal(reloaded.running,true);assert.equal(reloaded.selectedLocation,'lima');
  }finally{ws?.terminate();await s.close();}
 });
-test('Mission Planner selected start waits for disarm, loads matching terrain and keeps physics held',async()=>{
+test('Mission Planner selected start waits for disarm, loads matching terrain and starts physics automatically',async()=>{
  const s=await launch('mission-planner'),udp=dgram.createSocket('udp4');let ws;
  const send=hex=>new Promise((resolve,reject)=>udp.send(Buffer.from(hex,'hex'),s.config.mavlink.port,'127.0.0.1',e=>e?reject(e):resolve()));
  try{
@@ -80,7 +80,7 @@ test('Mission Planner selected start waits for disarm, loads matching terrain an
   await send('fe0900010100000000000a038104035d04');await delay(50);assert.equal((await s.state()).startTerrain.status,'waiting','armed telemetry cannot trigger loading');
   await send('fd0900000001010000000f0000000a030104037547');
   let state;for(let i=0;i<100;i++){state=await s.state();if(state.startTerrain.status==='ready')break;await delay(20);}
-  assert.equal(state.startTerrain.status,'ready');assert.equal(state.startTerrain.cached,true);assert.equal(state.home.lat,50.3375);assert.equal(state.home.alt,184.16);assert.equal(state.running,false);assert.match(state.environment,/Feofaniya/);
+  assert.equal(state.startTerrain.status,'ready');assert.equal(state.startTerrain.cached,true);assert.equal(state.home.lat,50.3375);assert.equal(state.home.alt,184.16);assert.equal(state.running,true);assert.match(state.environment,/Feofaniya/);
   const packet=Buffer.alloc(40);packet.writeUInt16LE(18458);packet.writeUInt16LE(100,2);packet.writeUInt32LE(1,4);
   const reply=once(udp,'message',{signal:AbortSignal.timeout(2000)});udp.send(packet,s.config.udpPort,'127.0.0.1');await reply;
   ws=await s.socket();ws.send(JSON.stringify({type:'selectLocation',id:'custom'}));await delay(50);
@@ -130,7 +130,7 @@ test('failed terrain can be retried through the browser without restarting the b
   for(let i=0;i<100&&(await s.state()).autopilot.armed!==false;i++)await delay(10);
   assert.equal((await s.state()).startTerrain.status,'error','failure must remain visible until explicit retry');
   ws.send(JSON.stringify({type:'retryTerrain'}));
-  const ready=await waitFor('ready');assert.equal(ready.home.lat,50.3375);assert.equal(ready.running,false);
+  const ready=await waitFor('ready');assert.equal(ready.home.lat,50.3375);assert.equal(ready.running,true);
  }finally{ws?.terminate();udp.close();await s.close();}
 });
 test('UDP cached duplicates, malformed packets, timeout and counter restart without browser',async()=>{
@@ -147,7 +147,7 @@ test('browser map selection loads the exact selected origin and keeps Mission Pl
  try{
   ws=await s.socket();ws.send(JSON.stringify({type:'selectLocation',id:'map',lat:91,lon:0}));await delay(40);assert.equal((await s.state()).selectedLocation,'custom');
   ws.send(JSON.stringify({type:'selectLocation',id:'map',lat:50.3375,lon:30.475}));
-  const ready=await waitFor('ready');assert.equal(ready.selectedLocation,'map');assert.equal(ready.home.lat,50.3375);assert.equal(ready.running,false);assert.equal(ready.mapSelection.lon,30.475);assert.ok(Math.abs(ready.mapPosition.lat-ready.home.lat)<1e-7);
+  const ready=await waitFor('ready');assert.equal(ready.selectedLocation,'map');assert.equal(ready.home.lat,50.3375);assert.equal(ready.running,true);assert.equal(ready.mapSelection.lon,30.475);assert.ok(Math.abs(ready.mapPosition.lat-ready.home.lat)<1e-7);
   const packet=Buffer.alloc(40);packet.writeUInt16LE(18458);packet.writeUInt16LE(100,2);packet.writeUInt32LE(1,4);
   const reply=once(udp,'message',{signal:AbortSignal.timeout(2000)});udp.send(packet,s.config.udpPort,'127.0.0.1');await reply;
   await send('fe0900010100000000000a038104035d04');await delay(20);
@@ -166,6 +166,6 @@ test('failed browser map load can retry the stored coordinates from a newly avai
   await fs.mkdir(s.config.terrainCacheDir,{recursive:true});await fs.writeFile(path.join(s.config.terrainCacheDir,'84.0000000_30.0000000.json'),JSON.stringify(t));
   udp.send(Buffer.from('fd0900000001010000000f0000000a030104037547','hex'),s.config.mavlink.port,'127.0.0.1');
   for(let i=0;i<100&&(await s.state()).autopilot.armed!==false;i++)await delay(10);
-  ws.send(JSON.stringify({type:'retryTerrain'}));const ready=await waitFor('ready');assert.equal(ready.home.lat,84);assert.equal(ready.home.lon,30);assert.equal(ready.selectedLocation,'map');assert.equal(ready.startTerrain.cached,true);assert.equal(ready.running,false);
+  ws.send(JSON.stringify({type:'retryTerrain'}));const ready=await waitFor('ready');assert.equal(ready.home.lat,84);assert.equal(ready.home.lon,30);assert.equal(ready.selectedLocation,'map');assert.equal(ready.startTerrain.cached,true);assert.equal(ready.running,true);
  }finally{ws?.terminate();udp.close();await s.close();}
 });

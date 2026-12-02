@@ -11,7 +11,7 @@ For Mission Planner, run `npm.cmd run sim -- --mission-planner`, copy **Extra
 command line** from the browser, paste it into Mission Planner's Simulation tab,
 choose the start and launch Rover. **Custom · Mission Planner** uses exactly the
 same selected geographic origin as the terrain loader. Stay disarmed while
-loading; **Load location** and **Start physics** retain their existing meanings.
+loading. Physics starts automatically after the world is ready.
 Terrain and OSM finish before a selected location becomes ready. OSM failures do
 not prevent starting physics on the terrain. Choose a start on an open road or
 open ground: the importer does not move a start that lies inside a building.
@@ -53,7 +53,7 @@ default afterwards. To transfer custom offline locations, copy both terrain and
 OSM cache directories to the other checkout; the five presets need no such copy.
 
 Overlay geometry and colliders are installed together while physics is held.
-Before the first **Start physics**, a successful retry can install immediately.
+Before physics first starts, a successful retry can install immediately.
 After physics has started, a retry only downloads to cache and reports that it is
 deferred until the next location load or backend restart. Stopping physics or
 resetting the rover does not insert new buildings into an existing drive. Stale
@@ -318,7 +318,10 @@ Ponds/lakes use a level inferred from the lowest in-patch shoreline terrain plus
 5 cm, with an interior fallback if the shore is outside the patch. Geometry stops
 where higher terrain intersects that plane. Rivers and narrow waterway ribbons
 follow the existing terrain plus 5 cm. Terrain is not excavated. Coarse elevation
-can underfill a mapped pond; the OSM status reports a water/terrain mismatch.
+can underfill a mapped pond. If Copernicus GLO-30 terrain intersects the inferred
+level, the mapped water footprint takes precedence. Its surface follows the
+terrain by 5 cm inside the mapped shoreline, with dry islands preserved.
+The OSM status reports the water/terrain mismatch.
 Depth tags do not set the rendered elevation. Blue appearance and inferred
 levels do not imply surveyed bathymetry or live water conditions.
 

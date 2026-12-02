@@ -49,7 +49,10 @@ async function fixture({imagery=true,osm=true,badDirectory=false,osmError=false}
   const url=`http://127.0.0.1:${config.httpPort}`,state=async()=>{const r=await fetch(url+'/api/state');return r.json();};
   await until(async()=>{if(proc.exitCode!==null)throw Error(logs);try{return await state();}catch{return false;}});
   const messages=[],ws=new WebSocket(url.replace('http:','ws:'),{origin:url});ws.on('message',v=>messages.push(JSON.parse(v)));await once(ws,'open');await until(()=>messages.some(m=>m.type==='init'));
-  const s={state,messages,send:m=>ws.send(JSON.stringify(m)),select:()=>ws.send(JSON.stringify({type:'selectLocation',id:'map',...terrain.home})),async close(){if(proc.exitCode!==null)return;ws.terminate();proc.kill();await once(proc,'exit');}};launches.push(s);return s;
+  const s={state,messages,send:m=>ws.send(JSON.stringify(m)),select:()=>ws.send(JSON.stringify({type:'selectLocation',id:'map',...terrain.home})),async close(){
+   if(proc.exitCode!==null||proc.signalCode!==null)return;
+   const exited=once(proc,'exit');ws.terminate();proc.kill();await exited;
+  }};launches.push(s);return s;
  }
  return {dir,config,launch,requests:()=>requests,store:new SavedLocations({directory:config.savedLocationsDir}),async close(){for(const s of launches)await s.close();overpass.closeAllConnections();await new Promise(r=>overpass.close(r));await fs.rm(dir,{recursive:true,force:true});}};
 }
@@ -58,20 +61,22 @@ const message=(s,type)=>until(()=>s.messages.find(m=>m.type===type));
 
 test('save broadcasts list only, preserves pose, and reloads exact RGB/OSM offline after ordinary caches disappear',async()=>{
  const f=await fixture();try{
-  const s=await f.launch();assert.deepEqual((await message(s,'init')).favorites,[]);s.select();const state=await ready(s);assert.equal(state.canSaveLocation,true);assert.equal(state.running,false);
+  const s=await f.launch();assert.deepEqual((await message(s,'init')).favorites,[]);s.select();const state=await ready(s);assert.equal(state.canSaveLocation,true);assert.equal(state.running,true);
   const inits=s.messages.filter(m=>m.type==='init').length;
   s.send({type:'saveLocation',name:' My map ',worldRevision:state.worldRevision});const saved=await message(s,'favorites');assert.equal(saved.favorites[0].name,'My map');assert.equal(saved.savedId,saved.favorites[0].id);
   assert.deepEqual((await s.state()).position,state.position);assert.equal(s.messages.filter(m=>m.type==='init').length,inits);
   const pkg=await f.store.read(saved.savedId);assert.deepEqual(pkg.terrain,terrain);assert.deepEqual(pkg.overlay,overlay);assert.equal(pkg.manifest.timeZone,null);
   await s.close();await fs.rm(f.config.terrainCacheDir,{recursive:true});await fs.rm(f.config.osm.cacheDir,{recursive:true});
   const restarted=await f.launch({mission:false});assert.equal((await message(restarted,'init')).favorites[0].id,saved.savedId);restarted.send({type:'selectLocation',id:saved.savedId});const loaded=await ready(restarted);
-  assert.deepEqual(loaded.home,terrain.home);assert.equal(loaded.running,false);const init=restarted.messages.filter(m=>m.type==='init').at(-1);assert.deepEqual(init.terrain,terrain);assert.equal(init.overlay.buildings[0].id,'way/offline');assert.equal(init.overlay.roads[0].id,'way/road');assert.equal(f.requests(),0);
+  assert.deepEqual(loaded.home,terrain.home);assert.equal(loaded.running,true);const init=restarted.messages.filter(m=>m.type==='init').at(-1);assert.deepEqual(init.terrain,terrain);assert.equal(init.overlay.buildings[0].id,'way/offline');assert.equal(init.overlay.roads[0].id,'way/road');assert.equal(f.requests(),0);
+  restarted.send({type:'running',value:false});await until(async()=>!(await restarted.state()).running);
   restarted.send({type:'selectLocation',id:'kyiv'});
   const changed=await until(async()=>{const v=await restarted.state();return v.selectedLocation==='kyiv'&&v.startTerrain.status==='ready'&&v;});
-  assert.equal(changed.running,false);assert.ok(changed.worldRevision>loaded.worldRevision);
+  assert.equal(changed.running,true);assert.ok(changed.worldRevision>loaded.worldRevision);
+  restarted.send({type:'running',value:false});await until(async()=>!(await restarted.state()).running);
   const requests=f.requests();restarted.send({type:'selectLocation',id:saved.savedId});
   const restored=await until(async()=>{const v=await restarted.state();return v.selectedLocation===saved.savedId&&v.startTerrain.status==='ready'&&v.worldRevision>changed.worldRevision&&v;});
-  assert.deepEqual(restored.home,terrain.home);assert.equal(restored.running,false);assert.equal(f.requests(),requests,'reloading the saved copy needs no OSM download');
+  assert.deepEqual(restored.home,terrain.home);assert.equal(restored.running,true);assert.equal(f.requests(),requests,'reloading the saved copy needs no OSM download');
  }finally{await f.close();}
 });
 test('incomplete, stale, invalid name and invalid removal requests return requester errors',async()=>{
@@ -117,11 +122,14 @@ test('save captures the installed pair before concurrent world selection and pre
  }finally{await f.close();}
 });
 
-test('retry installs current OSM settings and a new save records the installed overlay height',async()=>{
+test('retry caches current OSM settings for the next load and save',async()=>{
  const f=await fixture();try{
   const tall=processOsm({elements:[]},terrain,{defaultHeight:9});const favorite=await f.store.save({name:'Tall',terrain,overlay:tall,defaultHeight:9});
   const s=await f.launch();s.send({type:'selectLocation',id:favorite.id});await ready(s);s.send({type:'retryOsm'});
-  await until(()=>s.messages.filter(m=>m.type==='init').length===3);const state=await s.state();s.send({type:'saveLocation',name:'Retried',worldRevision:state.worldRevision});
+  await until(async()=>(await s.state()).osm.status==='deferred');
+  s.select();
+  const state=await until(async()=>{const v=await s.state();return v.selectedLocation==='map'&&v.startTerrain.status==='ready'&&v;});
+  s.send({type:'saveLocation',name:'Retried',worldRevision:state.worldRevision});
   const result=await until(()=>s.messages.find(m=>['error','favorites'].includes(m.type)));assert.equal(result.type,'favorites',result.message);assert.equal((await f.store.read(result.savedId)).manifest.defaultHeight,6);
  }finally{await f.close();}
 });
@@ -153,7 +161,7 @@ test('selecting Custom blocks saving the previous installed favorite until Custo
   s.messages.length=0;s.send({type:'saveLocation',name:'Wrong Custom world',worldRevision:pending.worldRevision});await message(s,'error');assert.equal((await f.store.list()).length,1);assert.deepEqual(await f.store.read(favorite.id),original);
   const packet=Buffer.alloc(40);packet.writeUInt16LE(18458);packet.writeUInt16LE(100,2);packet.writeUInt32LE(1,4);const reply=sensorReply(udp,f.config.udpPort);udp.send(packet,f.config.udpPort,'127.0.0.1');await reply;
   for(const hex of ['fd2c0000000101a400000000000000000000000000000000000000000000c3f51cc100000000000000000000000098e4001eb01d2a1253ae','fd0f0000000101210000e803000098e4001eb01d2a1260cf026c8f','fd0900000001010000000f0000000a030104037547'])udp.send(Buffer.from(hex,'hex'),f.config.mavlink.port,'127.0.0.1');
-  const custom=await ready(s);assert.equal(custom.selectedLocation,'custom');assert.equal(custom.home.lat,customHome.lat);assert.equal(custom.canSaveLocation,true);assert.equal(custom.running,false);assert.equal(f.requests(),0);
+  const custom=await ready(s);assert.equal(custom.selectedLocation,'custom');assert.equal(custom.home.lat,customHome.lat);assert.equal(custom.canSaveLocation,true);assert.equal(custom.running,true);assert.equal(f.requests(),0);
  }finally{udp.close();await f.close();}
 });
 
@@ -168,7 +176,7 @@ test('failed map selection can retry before SITL exists and reports a concise im
   assert.match(failed.startTerrain.message,/External network forbidden/);
   assert.ok(failed.startTerrain.message.length<300);
   await fs.writeFile(cache,JSON.stringify(terrain));s.send({type:'retryTerrain'});
-  const loaded=await ready(s);assert.equal(loaded.running,false);assert.deepEqual(loaded.home,terrain.home);
+  const loaded=await ready(s);assert.equal(loaded.running,true);assert.deepEqual(loaded.home,terrain.home);
   assert.equal(loaded.canRetryTerrain,false);assert.equal(f.requests(),0);
  }finally{await f.close();}
 });
