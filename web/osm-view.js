@@ -12,7 +12,7 @@ const DETAIL_CELL=10;
 const DETAIL_DISTANCE=20;
 export function updateRoadsideDetail(world,camera){
  for(const mesh of world?.userData.roadsideDetail??[]){
-  mesh.visible=mesh.geometry.boundingBox.distanceToPoint(camera.position)<DETAIL_DISTANCE;
+  mesh.visible=!world.userData.snowCovered&&mesh.geometry.boundingBox.distanceToPoint(camera.position)<DETAIL_DISTANCE;
  }
 }
 export function addOsmOverlay(world,overlay,terrain,profile=null){

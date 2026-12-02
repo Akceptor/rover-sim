@@ -17,6 +17,7 @@ export function addTerrain(world,terrain,renderer,profile=null,landcoverAt=null)
  const Material=profile?.materialMode==='lambert'?T.MeshLambertMaterial:T.MeshStandardMaterial;
  const opts={map,vertexColors:true,side:T.DoubleSide};if(profile?.materialMode!=='lambert')opts.roughness=1;
  const mesh=new T.Mesh(geometry,new Material(opts));mesh.receiveShadow=true;mesh.name='real-terrain';world.add(mesh);
+ mesh.material.userData.groundMap=map;
  return extent;
 }
 export function addTreeCrown(world,object,profile=null){

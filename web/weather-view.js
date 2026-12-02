@@ -41,6 +41,9 @@ export function createWeatherView(scene,renderer,sun,ambient,scenery){
    document.getElementById('weatherStatus').textContent=label+(conditions?` · ${weather.status}${age}`:'');
    document.getElementById('weatherStatus').dataset.state=weather.status;
   }
+  scenery.setSnow(scene.userData.world,visual.precipitation==='snow');
+  scenery.setRain(scene.userData.world,camera,visual.precipitation==='rain');
+  scenery.animate(frame/1000);
   particles.visible=!!visual.precipitation;
   if(particles.visible){
    const snow=visual.precipitation==='snow';particles.position.copy(camera.position);material.size=snow ? .075 : .035;material.color.set(snow?0xffffff:0xb7d4ed);material.opacity=.3+visual.precipitationStrength*.5;

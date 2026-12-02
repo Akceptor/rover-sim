@@ -72,19 +72,22 @@ function setup(m){
   crawler=createVehicle(c);rover.add(crawler.model);wheels=crawler.wheels;rover.userData.vehicleRevision=vehicleRevision;
   // Init is resent on reconnect; replace world instead of duplicating objects.
   vehicleEffects?.dispose();
-  if(scene.userData.world){const old=scene.userData.world;scene.remove(old);old.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of Array.isArray(o.material)?o.material:[o.material]){if(o.name==='real-terrain')m.map?.dispose();m.dispose();}}});}const world=new T.Group();scene.userData.world=world;scene.add(world);
+  if(scene.userData.world){const old=scene.userData.world;scene.remove(old);old.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of Array.isArray(o.material)?o.material:[o.material]){if(o.name==='real-terrain')m.userData.groundMap?.dispose();m.dispose();}}});}const world=new T.Group();scene.userData.world=world;scene.add(world);
   scene.userData.terrain=!!m.terrain;
   if(m.terrain)addTerrain(world,m.terrain,renderer,graphicsProfile,createLandcoverIndex(m.overlay?.landcover,m.terrain));
-  vehicleEffects=createVehicleEffects(world,{track:c.track,groundHeight:m.terrain?(x,z)=>terrainHeight(m.terrain,x,z):()=>0});
+  const groundHeight=m.terrain?(x,z)=>terrainHeight(m.terrain,x,z):()=>0;
+  world.userData.groundHeight=groundHeight;
+  world.userData.groundHalf=m.terrain?(m.terrain.size-1)*m.terrain.spacing/2:50;
+  vehicleEffects=createVehicleEffects(world,{track:c.track,groundHeight});
   $('landscape').textContent=m.terrain?`${m.terrain.name} · ${(m.terrain.size-1)*m.terrain.spacing} m`:'100 × 100 m playground';
   addOsmOverlay(world,m.overlay,m.terrain,graphicsProfile);$('osmAttribution').hidden=!hasOsmFeatures(m.overlay);
   $('waterLegend').hidden=!(m.overlay?.water?.features?.length||m.overlay?.waterFeatureCount||m.overlay?.water?.legacyMapping);$('waterLegend').textContent=`Water simulation · inferred levels · shallow ≤ ${Math.round((m.overlay?.waterSettings?.maxCrossingDepth??.2)*100)} cm · deep/unknown: sinks after 1 m from entry · seasonal water assumed wet${m.overlay?.water?.legacyMapping?' · Legacy water mapping (original tags unavailable)':''}`;
   const approximation=terrainApproximationWarning(m.terrain);$('terrainWarning').textContent=approximation;$('terrainWarning').hidden=!approximation;
   $('terrainAttribution').textContent=m.terrain?.attribution??'';cameraVideo.attribution=[m.terrain?.attribution,hasOsmFeatures(m.overlay)?'© OpenStreetMap contributors · https://www.openstreetmap.org/copyright':null,'Weather: open-meteo.com (CC BY 4.0)'].filter(Boolean).join(' · ');
-  const groundObj=m.world.find(o=>o.kind==='ground');if(groundObj)box(groundObj.size,groundObj.color,world).position.fromArray(groundObj.position);
+  const groundObj=m.world.find(o=>o.kind==='ground');if(groundObj){const ground=box(groundObj.size,groundObj.color,world);ground.name='playground-ground';ground.position.fromArray(groundObj.position);}
   addWorldObjects(world,m.world.filter(o=>o.kind!=='ground'),graphicsProfile);
   if(!m.terrain){scenery.decorate(world);
-  const grid=new T.GridHelper(100,100,0x7c8a69,0x718361);grid.position.y=.002;world.add(grid);}
+  const grid=new T.GridHelper(100,100,0x7c8a69,0x718361);grid.name='playground-grid';grid.position.y=.002;world.add(grid);}
 }
 function send(m){if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(m));return true;}
 weatherView.setPreferenceSender(send);
