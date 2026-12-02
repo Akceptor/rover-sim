@@ -40,14 +40,17 @@ export function createCrawler(c){
  for(const z of [-.073,.073])b([.43,.017,.012],[0,-.025,z],materials.black);
  b([.39,.022,.12],[0,-.015,0],materials.black,model,'floor');
  b([.06,.022,.23],[0,-.015,0],materials.black,model,'body-crossmember');
- for(const x of [-wb/2,wb/2]){
-  cylinder(r*.12,c.track,[x,-c.suspension,0],materials.black);
-  mesh(new T.SphereGeometry(r*.3,16,10),materials.black).position.set(x,-c.suspension,0);
+ const axles=[],up=new T.Vector3(0,1,0),direction=new T.Vector3();
+ const linkTop=-.025*sy,restY=-c.suspension;
+ for(const x of [wb/2,-wb/2]){
+  const tube=cylinder(r*.12,c.track,[x,restY,0],materials.black);
+  const housing=mesh(new T.SphereGeometry(r*.3,16,10),materials.black,model,'axle-housing');housing.position.set(x,restY,0);
   // Visible suspension links join the axle housings to the ladder frame.
-  const top=-.025*sy,bottom=-c.suspension;
-  for(const z of [-.073,.073])cylinder(r*.1,Math.abs(top-bottom)+.004,[x,(top+bottom)/2,z*sz],materials.silver,model,'y');
+  const linkLength=Math.abs(linkTop-restY)+.004;
+  const links=[-.073,.073].map(z=>cylinder(r*.1,linkLength,[x,(linkTop+restY)/2,z*sz],materials.silver,model,'y'));
+  axles.push({tube,housing,links,linkLength});
  }
- cylinder(r*.11,wb,[0,-c.suspension,0],materials.black,model,'x');
+ const shaft=cylinder(r*.11,wb,[0,restY,0],materials.black,model,'x');
  // Lower side panels have open wheel arches, rather than tyres intersecting a box.
  for(const side of [-1,1]){
   const shape=new T.Shape(),bottom=-.025*sy,arch=r*1.23,cy=-c.suspension;
@@ -93,8 +96,8 @@ export function createCrawler(c){
  b([.009,.086,.225],[.243,.057,0],materials.black,model,'grille');
  for(let i=0;i<15;i++)b([.011,.052,.003],[.249,.057,-.066+i*.0095],materials.grille);
  for(const side of [-1,1]){
-  const bezel=cylinder(.023*sy,.008*sx,[.252*sx,.059*sy,side*.091*sz],materials.silver,model,'x');bezel.name='headlamp-bezel';
-  cylinder(.019*sy,.009*sx,[.254*sx,.059*sy,side*.091*sz],materials.lamp,model,'x');
+  const bezel=cylinder(.023*sy,.008*sx,[.251*sx,.059*sy,side*.091*sz],materials.silver,model,'x');bezel.name='headlamp-bezel';
+  cylinder(.019*sy,.009*sx,[.253*sx,.059*sy,side*.091*sz],materials.lamp,model,'x');
   b([.012,.022,.013],[.247,.049,side*.117],materials.amber);
   b([.008,.058,.014],[-.244,.047,side*.112],materials.red);
   b([.008,.015,.014],[-.245,.026,side*.112],materials.amber);
@@ -124,7 +127,24 @@ export function createCrawler(c){
   }
   wheels.push({steer,spin});
  }
- return {model,wheels,dispose(){
+ return {model,wheels,updateAxles(){
+  for(const [i,{tube,housing,links,linkLength}] of axles.entries()){
+   const left=wheels[i*2].steer.position.y,right=wheels[i*2+1].steer.position.y,dy=right-left;
+   housing.position.y=tube.position.y=(left+right)/2;
+   tube.rotation.x=Math.PI/2-Math.atan2(dy,c.track);
+   tube.scale.y=Math.hypot(c.track,dy)/c.track;
+   for(const link of links){
+    const lower=tube.position.y+dy*link.position.z/c.track;
+    link.position.y=(linkTop+lower)/2;
+    link.scale.y=(Math.abs(linkTop-lower)+.004)/linkLength;
+   }
+  }
+  const front=axles[0].housing.position,rear=axles[1].housing.position;
+  shaft.position.copy(front).lerp(rear,.5);
+  direction.subVectors(front,rear);
+  shaft.scale.y=direction.length()/wb;
+  shaft.quaternion.setFromUnitVectors(up,direction.normalize());
+ },dispose(){
   const geometries=new Set();model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.isInstancedMesh)o.dispose();});for(const g of geometries)g.dispose();for(const m of Object.values(materials))m.dispose();
  }};
 }

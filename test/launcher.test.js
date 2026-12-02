@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import {once} from 'node:events';
+import path from 'node:path';
 import {sitlArguments,missionPlannerArguments,checkPorts} from '../src/launcher.js';
 import * as launcher from '../src/launcher.js';
 test('launcher preserves parameters by default and passes paths with spaces as single arguments',()=>{
@@ -52,7 +53,7 @@ test('Mission Planner copyable command preserves custom ports and quoted Windows
 test('vehicle defaults order retains explicit extras after profile and generated calibration',()=>{
  const config={vehicle:{id:'tracked-crawler',drivetrain:'tracked'},leftTrack:{channel:6,min:1100,trim:1450,max:1900,reversed:true},rightTrack:{channel:7,min:1000,trim:1550,max:2000,reversed:false}};
  const defaults=launcher.vehicleDefaults(config,{root:'/sim',base:'/sim/config/rover.parm,/custom.parm',calibration:'/run/vehicle.parm'});
- assert.equal(defaults,'/sim/config/rover.parm,/sim/config/vehicles/tracked-crawler/sitl.parm,/run/vehicle.parm,/custom.parm');
+ assert.deepEqual(defaults.split(','),['/sim/config/rover.parm',path.join('/sim','config','vehicles','tracked-crawler','sitl.parm'),'/run/vehicle.parm','/custom.parm']);
  const params=launcher.vehicleServoParameters(config);
  assert.equal(params.SERVO6_FUNCTION,73);assert.equal(params.SERVO7_FUNCTION,74);assert.equal(params.SERVO6_TRIM,1450);assert.equal(params.SERVO6_REVERSED,1);assert.equal(params.SERVO2_FUNCTION,0);assert.equal(params.SERVO4_FUNCTION,0);
 });

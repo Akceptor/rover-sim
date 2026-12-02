@@ -338,7 +338,12 @@ tracked vehicles use this rule. Positive depth in metres/feet up to 100 m is
 accepted; explicit zero is dry. Missing, invalid or greater depth is hazardous.
 Overlapping water uses unknown depth first, then greatest known depth, then ID.
 
-**Deep or unknown water sinks the rover.** Once triggered, all keyboard/SITL
+**Deep or unknown water allows about one metre of travel.** The simulator
+measures horizontal displacement from the first supporting wheel or track
+contact with hazardous water. Leaving hazardous water clears the entry point,
+so a narrow crossing or a retreat to dry ground can succeed.
+
+Once the rover reaches the limit, it sinks. All keyboard/SITL
 propulsion is ignored, driving controls are disabled, and the camera canvas
 switches to animated snow/static. MJPEG output receives the same lost-video
 image and retains attribution. A message beside the view explains recovery.

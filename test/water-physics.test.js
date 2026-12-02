@@ -15,6 +15,15 @@ test('unknown and deep water sink both drivetrains, latch lost controls and rese
  for(const id of ['mn168','tracked-crawler'])for(const depth of [null,.8]){
   const p=await Physics.create(resolveVehicle(id),false,terrain,overlay,water(depth));
   try{
+   let entry;
+   for(let i=0;i<1200;i++){
+    p.step(.01,1,0);const s=p.state();
+    if(s.water.state==='wading')entry??=s.position.x;
+    if(s.water.controlsDisabled)break;
+   }
+   const sinking=p.state();
+   assert.equal(sinking.water.state,'sinking');
+   assert.ok(sinking.position.x-entry>=.98&&sinking.position.x-entry<=1.03,`${id} must travel about one metre before sinking`);
    for(let i=0;i<1800;i++)p.step(.01,1,0);
    const failed=p.state();assert.equal(failed.water?.state,'submerged',`${id} depth ${depth}`);
    assert.equal(failed.water.controlsDisabled,true);assert.equal(failed.inputs.throttle,0);
@@ -25,6 +34,22 @@ test('unknown and deep water sink both drivetrains, latch lost controls and rese
    p.reset();assert.equal(p.state().water.controlsDisabled,false);
    for(let i=0;i<100;i++)p.step(.01,1,0);
    assert.ok(p.state().position.y>0,'terrain collision/support restored');assert.ok(p.state().position.x>0);
+  }finally{p.free();}
+ }
+});
+
+test('both drivetrains can cross a narrow unknown-depth stream and return to dry ground',async()=>{
+ for(const id of ['mn168','tracked-crawler']){
+  const p=await Physics.create(resolveVehicle(id),false,terrain,overlay,water(null,3,3.4));
+  try{
+   let waded=false;
+   for(let i=0;i<800;i++){
+    p.step(.01,1,0);const s=p.state();
+    waded||=s.water.state==='wading';
+    assert.equal(s.water.controlsDisabled,false);
+   }
+   const end=p.state();
+   assert.ok(waded&&end.position.x>4&&end.water.state==='dry',`${id} must reach the far bank`);
   }finally{p.free();}
  }
 });
@@ -82,7 +107,9 @@ test('water surface above an already submerged rover never teleports it upward',
  const g=water(null,-30,30);for(const f of g.water.features)for(let i=1;i<f.vertices.length;i+=3)f.vertices[i]=10;
  const p=await Physics.create(resolveVehicle('mn168'),false,terrain,overlay,g);
  try{
-  const initial=p.state().position.y;for(let i=0;i<50;i++)p.step(.005,1,0);
-  assert.equal(p.state().water.controlsDisabled,true);assert.ok(p.state().position.y<=initial+.001);
+  for(let i=0;i<1000&&!p.state().water.controlsDisabled;i++)p.step(.005,1,0);
+  const start=p.state();assert.equal(start.water.controlsDisabled,true);
+  for(let i=0;i<50;i++)p.step(.005,1,0);
+  assert.ok(p.state().position.y<=start.position.y+.001);
  }finally{p.free();}
 });

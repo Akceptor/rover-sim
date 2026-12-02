@@ -35,6 +35,21 @@ try{
  await page.goto(url);await page.waitForFunction(()=>!document.querySelector('#osmAttribution').hidden);
  assert.equal(await page.locator('#osmAttribution a').getAttribute('href'),'https://www.openstreetmap.org/copyright');
  await page.waitForFunction(async()=>{const {fpvOutput}=await import('/app.js');const buildings=[];fpvOutput.scene.traverse(o=>{if(o.name.startsWith('osm-buildings:'))buildings.push(o);});return buildings.length&&buildings.every(o=>o.geometry.attributes.uv?.count===o.geometry.attributes.position.count&&o.material.map?.userData.photoReady);});
+ const scenery=await page.evaluate(async()=>{
+  const {fpvOutput}=await import('/app.js'),sizes=[],crowns=[],colors=new Set();
+  fpvOutput.scene.traverse(object=>{
+   if(object.name.startsWith('osm-buildings:'))sizes.push(object.material.map.image.width);
+   if(object.name.startsWith('instanced-crowns-')){
+    crowns.push(object.name);
+    const rgb=object.instanceColor.array;
+    for(let i=0;i<rgb.length;i+=3)colors.add(rgb.slice(i,i+3).join(','));
+   }
+  });
+  return {sizes,crowns,colors:colors.size};
+ });
+ assert.ok(scenery.sizes.every(size=>size===256),'building textures are compact');
+ assert.ok(scenery.crowns.length>=2&&scenery.crowns.length<=3,'trees use a bounded set of crown silhouettes');
+ assert.ok(scenery.colors>=3,'trees use multiple foliage colours');
  const geometry=await page.evaluate(async()=>{const {fpvOutput}=await import('/app.js');const roads=[],buildings=[];fpvOutput.scene.traverse(o=>{if(o.name.startsWith('osm-roads:'))roads.push(Array.from(o.geometry.attributes.position.array));if(o.name.startsWith('osm-buildings:'))buildings.push({name:o.name,vertices:o.geometry.attributes.position.count,kind:o.name.split(':')[1]});});return {roads,buildings};});
  assert.ok(geometry.roads.length&&geometry.buildings.length);for(const kind of ['windows','roof','base'])assert.ok(geometry.buildings.some(b=>b.kind===kind),`${kind} batch`);
  if(!live){

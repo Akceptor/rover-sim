@@ -6,7 +6,10 @@ import {skyPalette,paletteChanged} from '../web/sky-palette.js';
 test('road tiles are deterministic, seamless and distinct for asphalt and dirt',()=>{
  const asphalt=roadPixels(true,64),dirt=roadPixels(false,64);
  assert.deepEqual(asphalt,roadPixels(true,64));assert.notDeepEqual(asphalt,dirt);
- for(const pixels of [asphalt,dirt]){
+ const surfaces=['asphalt','concrete','gravel','compacted','dirt','grass','mud','sand'];
+ const patterns=surfaces.map(name=>roadPixels(['asphalt','concrete'].includes(name),64,[128,128,128],name));
+ assert.equal(new Set(patterns.map(pixels=>Buffer.from(pixels).toString('base64'))).size,surfaces.length);
+ for(const pixels of [asphalt,dirt,...patterns]){
   assert.equal(pixels.length,64*64*4);
   for(let i=0;i<64;i++)for(let c=0;c<4;c++){
    assert.equal(pixels[(i*64)*4+c],pixels[(i*64+63)*4+c]);

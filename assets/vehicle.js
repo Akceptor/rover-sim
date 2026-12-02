@@ -15,6 +15,7 @@ export function createVehicle(c){
    v.wheels[i].steer.rotation.y=w.steering??0;
    v.wheels[i].spin.rotation.z=w.rotation??0;
   }
+  v.updateAxles?.();
   for(const track of v.tracks){const motion=s.tracks?.find(t=>t.side===track.side);if(motion&&Number.isFinite(motion.distance))track.animate(motion.distance);if(motion){const contacts=motion.contacts?.filter(p=>p.contact&&Number.isFinite(p.y))??[];const rest=-c.suspension,travel=c.suspensionTuning?.travel??c.suspension;track.carrier.position.y=contacts.length?T.MathUtils.clamp(contacts.reduce((sum,p)=>sum+p.y,0)/contacts.length+c.trackGeometry.radius*1.055,rest-travel,rest+travel):rest;}}
  };
  return v;

@@ -173,7 +173,11 @@ Calibrate in this order:
 
 Wheels retain Rapier's raycast vehicle controller for suspension, tire friction, steering, braking and rotation. Drive demand ramps gradually; reverse demand brakes before applying opposite torque. Ground traction is contact/load limited. Wheels are compact ray contacts, without individual rigid tire colliders, deformable tires or axle articulation. Body shells are compound boxes; the MN168's decorative body remains an approximation.
 
-Set a wheeled profile's `contactModel` to `"multi-ray"` to try three bounded longitudinal samples along each lower tire arc. The default remains `"ray"`. On the repeatable 24 mm square-step test, the default MN168 stalls at this drive setting while the prototype crosses; both cross the smaller 16 mm step. Additional samples can change suspension feel and do not turn the tire into a full collision shape.
+The stock MN168 climbs a uniform 20° dry slope from rest in the full-throttle simulator test. Loose surfaces and interrupted wheel contact can reduce climbing ability.
+
+The stock MN168 calibration uses the reported 36.7 × 16 × 17.5 cm overall size, 21.5 cm wheelbase and approximately 1.5 kg with its battery. The target clearances are 3.5 cm at the portal axle and 5.5 cm at the chassis. The reported hardware is a 280 motor and a 17 g waterproof steering servo. The simulation uses estimated wheel dimensions and effective drive force. For the Raspberry Pi and second-battery setup, use a profile mass override of 2.2 kg.
+
+Set a wheeled profile's `contactModel` to `"multi-ray"` to try three bounded longitudinal samples along each lower tire arc. The default remains `"ray"`. On the repeatable 24 mm square-step test at a reduced 2.25 N engine force, the single-ray setup stalls and the multi-ray setup crosses. Additional samples can change suspension feel and do not turn the tire into a full collision shape.
 
 Tracks use five spring/damper contacts per side, independent longitudinal drive, and lateral skid resistance limited by local support and grip. Missing contacts provide no traction. Each side's visual tread motion follows its simulated movement. This omits individual physical links, belt tension, compliance and detailed slip/soil mechanics.
 

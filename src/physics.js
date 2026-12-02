@@ -10,13 +10,15 @@ import {createRoadIndex} from './road-index.js';
 import {roadMaterials} from './road-materials.js';
 import {createWaterIndex,normalizeWaterSettings} from './water.js';
 let init;
+const neutralDrive=()=>({value:0,direction:0});
+const waterEntryAllowance=1; // Horizontal metres from first supported hazardous contact.
 export class Physics {
   static async create(config,obstacles=true,terrain=null,overlay=null,geometry=null,waterSettings){if(terrain)validateTerrain(terrain);init??=R.init();await init;return new Physics(config,obstacles,terrain,overlay,geometry,waterSettings);}
   constructor(c,obstacles,terrain,overlay,geometry,waterSettings) {
     c=resolveVehicle(c);this.c=c;this.world=new R.World({x:0,y:-9.80665,z:0});
     this.roadAt=createRoadIndex(overlay,terrain);
     geometry??=overlay?overlayGeometry(overlay,terrain):null;
-    this.waterAt=createWaterIndex(geometry?.water,terrain);this.waterSettings=normalizeWaterSettings(waterSettings);this.waterFailure=null;this.waterEncounter=null;
+    this.waterAt=createWaterIndex(geometry?.water,terrain);this.waterSettings=normalizeWaterSettings(waterSettings);this.waterFailure=null;this.waterEncounter=null;this.waterHazard=null;this.waterEntry=null;
     if(terrain){const {vertices,indices}=terrainMesh(terrain);this.terrainCollider=this.world.createCollider(R.ColliderDesc.trimesh(vertices,indices).setFriction(.9));}
     for(const o of (terrain?(obstacles?terrainObjects(terrain,overlay,geometry?.water):[]):(obstacles?playground:playground.slice(0,1)))){const [x,y,z]=o.position;const a=o.angle??0;const body=this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x,y,z).setRotation({x:0,y:0,z:Math.sin(a/2),w:Math.cos(a/2)}));const [sx,sy,sz]=o.size;this.world.createCollider((o.kind==='cone'?R.ColliderDesc.cone(sy/2,sx/2):R.ColliderDesc.cuboid(sx/2,sy/2,sz/2)).setFriction(.9),body);}
     if(overlay)for(const building of (geometry??overlayGeometry(overlay,terrain)).buildings)for(const prism of building.prisms){
@@ -51,7 +53,7 @@ export class Physics {
     }else{
       this.trackStates=['left','right'].map((side,i)=>({side,distance:0,rotation:0,speed:0,contacts:[],z:(i?1:-1)*c.track/2}));
     }
-    this.time=0;this.steerAngle=0;this.acc={x:0,y:0,z:0};this.sensorVelocity={x:0,y:0,z:0};this.inputs={throttle:0,steering:0,left:0,right:0};this.driveDemand=c.drivetrain==='tracked'?[0,0]:[0];
+    this.time=0;this.steerAngle=0;this.acc={x:0,y:0,z:0};this.sensorVelocity={x:0,y:0,z:0};this.inputs={throttle:0,steering:0,left:0,right:0};this.drives=c.drivetrain==='tracked'?[neutralDrive(),neutralDrive()]:[neutralDrive()];
   }
   applyMass(){
     const c=this.c;
@@ -65,16 +67,25 @@ export class Physics {
     if(!at||!this.terrainCollider||collider?.handle!==this.terrainCollider.handle)return roadMaterials.ground;
     const water=this.waterAt(at.x,at.z);
     if(water&&water.depth!==0&&at.y<=water.surfaceY+.02){
-      this.waterEncounter=water;
       if(water.depth===null||water.depth>this.waterSettings.maxCrossingDepth){
-        this.waterFailure??={...water,state:'sinking',controlsDisabled:true,reason:water.depth===null?'Unknown water depth':'Deep water'};
+        this.waterHazard??=water;
       }
+      this.waterEncounter=this.waterHazard??water;
       return {...roadMaterials.water,offset:Math.max(0,water.surfaceY-at.y)};
     }
     return this.roadAt(at.x,at.z);
   }
+  checkWaterEntry(){
+    const water=this.waterHazard;
+    if(!water){this.waterEntry=null;return;}
+    const {x,z}=this.body.translation();
+    this.waterEntry??={x,z};
+    if(Math.hypot(x-this.waterEntry.x,z-this.waterEntry.z)>=waterEntryAllowance){
+      this.waterFailure={...water,state:'sinking',controlsDisabled:true,reason:water.depth===null?'Unknown water depth':'Deep water'};
+    }
+  }
   stepSinking(h){
-    this.inputs={throttle:0,steering:0,left:0,right:0};this.driveDemand.fill(0);
+    this.inputs={throttle:0,steering:0,left:0,right:0};this.drives=this.drives.map(neutralDrive);
     this.body.resetForces(true);this.body.resetTorques(true);this.body.setGravityScale(0,true);
     for(let i=0;i<this.body.numColliders();i++)this.body.collider(i).setSensor(true);
     const y=this.body.translation().y,target=Math.min(this.waterFailure.surfaceY-2,y);
@@ -89,7 +100,7 @@ export class Physics {
     this.applyMass();
   }
   spawnHeight(){return (this.c.drivetrain==='tracked'?this.c.trackGeometry.radius:this.c.wheelRadius)+this.c.suspension;}
-  reset(){this.waterFailure=null;this.waterEncounter=null;this.body.setGravityScale(1,true);for(let i=0;i<this.body.numColliders();i++)this.body.collider(i).setSensor(false);this.body.setTranslation({x:0,y:this.spawnHeight(),z:0},true);this.body.setRotation({x:0,y:0,z:0,w:1},true);this.body.setLinvel({x:0,y:0,z:0},true);this.body.setAngvel({x:0,y:0,z:0},true);this.body.resetForces(true);this.body.resetTorques(true);this.acc={x:0,y:0,z:0};this.sensorVelocity={x:0,y:0,z:0};this.time=0;this.steerAngle=0;this.driveDemand.fill(0);this.inputs={throttle:0,steering:0,left:0,right:0};for(const t of this.trackStates){t.distance=0;t.rotation=0;t.speed=0;t.contacts=[];}}
+  reset(){this.waterFailure=null;this.waterEncounter=null;this.waterHazard=null;this.waterEntry=null;this.body.setGravityScale(1,true);for(let i=0;i<this.body.numColliders();i++)this.body.collider(i).setSensor(false);this.body.setTranslation({x:0,y:this.spawnHeight(),z:0},true);this.body.setRotation({x:0,y:0,z:0,w:1},true);this.body.setLinvel({x:0,y:0,z:0},true);this.body.setAngvel({x:0,y:0,z:0},true);this.body.resetForces(true);this.body.resetTorques(true);this.acc={x:0,y:0,z:0};this.sensorVelocity={x:0,y:0,z:0};this.time=0;this.steerAngle=0;this.drives=this.drives.map(neutralDrive);this.inputs={throttle:0,steering:0,left:0,right:0};for(const t of this.trackStates){t.distance=0;t.rotation=0;t.speed=0;t.contacts=[];}}
   step(dt,throttle,steering,tracks){
     if(!Number.isFinite(dt)||dt<=0||dt>.1)throw Error('invalid physics timestep');
     const start=this.body.translation(),oldVelocity=this.sensorVelocity;
@@ -98,8 +109,11 @@ export class Physics {
     this.inputs={throttle,steering,...mixed};const sub=Math.ceil(dt/.005),h=dt/sub;
     for(let k=0;k<sub;k++){
       this.world.timestep=h;
-      this.waterEncounter=null;
-      if(!this.waterFailure){if(this.car)this.stepWheels(h,throttle,steering);else this.stepTracks(h,mixed);}
+      this.waterEncounter=null;this.waterHazard=null;
+      if(!this.waterFailure){
+        if(this.car)this.stepWheels(h,throttle,steering);else this.stepTracks(h,mixed);
+        this.checkWaterEntry();
+      }
       if(this.waterFailure)this.stepSinking(h);else this.world.step();this.body.resetForces(true);this.body.resetTorques(true);this.time+=h;
     }
     const end=this.body.translation();
@@ -109,7 +123,7 @@ export class Physics {
   }
   stepWheels(h,throttle,steering){
     const c=this.c,t=c.suspensionTuning,q=this.body.rotation(),v=this.body.linvel(),f=rotate(q,{x:1,y:0,z:0});
-    const speed=dot(v,f),drive=driveStep(this.driveDemand[0],throttle,speed,h,c.drive);this.driveDemand[0]=drive.value;
+    const speed=dot(v,f),drive=this.drives[0]=driveStep(this.drives[0],throttle,speed,h,c.drive);
     const taper=Math.max(0,1-Math.max(0,speed*Math.sign(drive.value))/c.maxSpeed);
     const com=this.body.worldCom(),m=this.body.mass(),nc=this.wheelGroups.flat().filter(i=>this.car.wheelIsInContact(i)).length;
     const L=c.wheelbase,T=c.track,target=-steering*c.maxSteer,d=this.steerAngle=this.steerAngle+clamp(target-this.steerAngle,-c.steerRate*h,c.steerRate*h);
@@ -119,7 +133,6 @@ export class Physics {
       const at=this.car.wheelContactPoint(i);
       return this.car.wheelIsInContact(i)&&(this.car.wheelSuspensionForce(i)??0)>0&&at&&Math.hypot(at.x-origin.x,at.y-origin.y,at.z-origin.z)<reach?this.contactMaterial(at,this.car.wheelGroundObject(i)):roadMaterials.ground;
     });
-    if(this.waterFailure)return;
     const budget=loads.map((l,g)=>l.reduce((sum,load,j)=>sum+load*t.grip*materials[this.wheelGroups[g][j]].grip,0)),total=drive.value*c.engineForce*taper;
     const wheelForce=[...axleForces(total*c.torqueSplit,[budget[0],budget[1]],c.diff.front),...axleForces(total*(1-c.torqueSplit),[budget[2],budget[3]],c.diff.rear)];
     for(let g=0;g<4;g++){
@@ -157,7 +170,7 @@ export class Physics {
     const up=rotate(q,{x:0,y:1,z:0}),down=scale(up,-1),forward=rotate(q,{x:1,y:0,z:0}),N=g.samples*2;
     for(let side=0;side<2;side++){
       const track=this.trackStates[side],localSpeed=dot(this.body.velocityAtPoint(add(origin,rotate(q,{x:0,y:0,z:track.z}))),forward);
-      const drive=driveStep(this.driveDemand[side],inputs[track.side],localSpeed,h,c.drive);this.driveDemand[side]=drive.value;track.contacts=[];
+      const drive=this.drives[side]=driveStep(this.drives[side],inputs[track.side],localSpeed,h,c.drive);track.contacts=[];
       let measuredSpeed=0,hits=0;
       for(let i=0;i<g.samples;i++){
         const x=(i/(g.samples-1)-.5)*(g.length-2*g.radius),from=add(origin,rotate(q,{x,y:0,z:track.z}));
@@ -170,7 +183,6 @@ export class Physics {
         const damping=dot(velocity,normal)<0?t.compression:t.relaxation;
         const load=clamp((t.stiffness*compression-damping*dot(velocity,normal))*c.mass/N,0,t.maxForce);
         const material=load>0?this.contactMaterial(at,hit.collider):roadMaterials.ground;
-        if(this.waterFailure)return;
         const tangent=normalize(add(forward,scale(normal,-dot(forward,normal)))),lateral=cross(tangent,normal);
         const longitudinalSpeed=dot(velocity,tangent),lateralSpeed=dot(velocity,lateral);
         const engine=drive.value*c.engineForce/(2*g.samples)*Math.max(0,1-Math.max(0,longitudinalSpeed*Math.sign(drive.value))/c.maxSpeed);
@@ -199,7 +211,7 @@ export class Physics {
       if(i!==undefined){const at=this.car.wheelContactPoint(i);if(at){const water=this.waterAt(at.x,at.z),wet=water&&water.depth!==0&&at.y<=water.surfaceY+.02,material=wet?roadMaterials.water:this.roadAt(at.x,at.z);groundContacts.push({position:at,surface:material.id,offset:wet?Math.max(0,water.surfaceY-at.y):(material.road?.035:0)});}}
     }
     for(const track of this.trackStates)for(const contact of track.contacts)if(contact.ground&&contact.normalForce>0)groundContacts.push({position:contact.position,surface:contact.surface,offset:contact.roadOffset});
-    return {water:this.waterFailure??{state:this.waterEncounter?'shallow':'dry',controlsDisabled:false,...(this.waterEncounter?{depth:this.waterEncounter.depth,surfaceY:this.waterEncounter.surfaceY,seasonal:this.waterEncounter.seasonal}:{})},position,rotation,velocity,speed:velocity.x*f.x+velocity.y*f.y+velocity.z*f.z,heading:(Math.atan2(f.z,f.x)*180/Math.PI+360)%360,inputs:this.inputs,driveDemand:[...this.driveDemand],wheels,groundContacts,tracks:this.trackStates.map(t=>({...t,contacts:t.contacts.map(c=>({...c}))})),sensor:{timestamp:this.time,imu:{gyro:s.gyro,accel_body:s.accel_body},position:ned({x:position.x,y:position.y-this.spawnHeight(),z:position.z}),velocity:ned(this.sensorVelocity),quaternion:s.quaternion}};
+    return {water:this.waterFailure??{state:this.waterHazard?'wading':this.waterEncounter?'shallow':'dry',controlsDisabled:false,...(this.waterEncounter?{depth:this.waterEncounter.depth,surfaceY:this.waterEncounter.surfaceY,seasonal:this.waterEncounter.seasonal}:{})},position,rotation,velocity,speed:velocity.x*f.x+velocity.y*f.y+velocity.z*f.z,heading:(Math.atan2(f.z,f.x)*180/Math.PI+360)%360,inputs:this.inputs,driveDemand:this.drives.map(drive=>drive.value),wheels,groundContacts,tracks:this.trackStates.map(t=>({...t,contacts:t.contacts.map(c=>({...c}))})),sensor:{timestamp:this.time,imu:{gyro:s.gyro,accel_body:s.accel_body},position:ned({x:position.x,y:position.y-this.spawnHeight(),z:position.z}),velocity:ned(this.sensorVelocity),quaternion:s.quaternion}};
   }
   free(){this.world.free();}
 }

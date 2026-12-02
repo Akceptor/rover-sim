@@ -53,6 +53,8 @@ button:hover{background:#232c39;border-color:#52637b}
 
 .timing{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;color:var(--muted);font:.75rem/1.5 ui-monospace,monospace;padding:10px 2px;border-bottom:1px solid var(--line)}
 .timing b{color:var(--text);font-weight:500}
+.rover-coordinates{padding:8px 2px 0;color:var(--muted);font:.75rem/1.5 ui-monospace,monospace}
+html[data-camera-output] .rover-coordinates{display:none}
 #diagnostics{margin-left:auto}
 .controls{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 0}
 .drive-help{display:flex;align-items:center;gap:16px;min-width:0}
@@ -159,6 +161,8 @@ html[data-camera-output] .environment-status{display:none}
 .load-window{margin:18px 0 12px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-size:.8125rem}
 .load-window-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .load-window-heading .view-title{font-size:.75rem;letter-spacing:.08em;color:var(--muted)}
+.startup-status{margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+#startupDetails{margin-bottom:8px;color:var(--muted)}
 .load-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;margin-bottom:8px}
 .load-row[hidden],#retryTerrain[hidden]{display:none}
 .load-log-content{display:flex;align-items:baseline;gap:10px;flex:1;min-width:0;overflow:hidden}

@@ -48,6 +48,8 @@ globalThis.fetch=async (url,options={})=>{
    await assert.rejects(fs.access(out));return;
   }
   const result=await run(process.execPath,args),terrain=validateTerrain(JSON.parse(await fs.readFile(out,'utf8')));
+  const stages=[...result.stdout.matchAll(/^Terrain stage: (\w+)/gm)].map(match=>match[1]);
+  assert.deepEqual(stages,optionalImagery?['elevation','imagery']:['elevation']);
   if(optionalImagery){
    assert.match(result.stderr,/Satellite imagery unavailable.*Using procedural ground colour/);
    assert.equal(terrain.colors,undefined);

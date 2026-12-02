@@ -1,6 +1,39 @@
 import * as T from '/three.js';
 
 const _mat=new T.Matrix4(),_pos=new T.Vector3(),_quat=new T.Quaternion(),_scale=new T.Vector3(1,1,1);
+const up=new T.Vector3(0,1,0),tint=new T.Color();
+const crownColors=[0x71834d,0x546e42,0x667c46,0x496847,0x829458,0x58754c];
+const crownForms=[
+ {width:.32,height:.68,offset:.34},
+ {width:.23,height:.9,offset:.43},
+ {width:.29,height:.98,offset:.37}
+];
+
+function treeSeed({position:[x,,z]}){
+ let seed=Math.imul(Math.round(x*100)^0x711b39,0x45d9f3b)^Math.imul(Math.round(z*100)^0x29b172,0x119de1f3);
+ seed=Math.imul(seed^(seed>>>16),0x45d9f3b);
+ return (seed^(seed>>>16))>>>0;
+}
+
+function crownGeometry(form,lowDetail){
+ const coneProfile=[[0,-.5],[.55,-.49],[1,-.38],[.65,-.04],[.79,-.08],[.43,.22],[.55,.18],[0,.5]];
+ const geometry=form===2?new T.LatheGeometry(coneProfile.map(([x,y])=>new T.Vector2(x,y)),8):new T.IcosahedronGeometry(1,lowDetail?1:2);
+ const positions=geometry.getAttribute('position'),normals=geometry.getAttribute('normal'),colors=[];
+ for(let i=0;i<positions.count;i++){
+  const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
+  const variation=Math.sin(x*11+y*15)*Math.cos(z*14-y*7);
+  if(form!==2){
+   const bulge=1+variation*.13+Math.sin(z*5+x*4)*.08;
+   positions.setXYZ(i,x*bulge,y*.5*bulge,z*bulge);
+   const length=Math.hypot(x,2*y,z);
+   normals.setXYZ(i,x/length,2*y/length,z/length);
+  }
+  const light=.78+y*(form===2?.22:.12)+variation*.1;
+  colors.push(light,light,light*.96);
+ }
+ geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ return geometry;
+}
 
 /**
  * Batch world objects into InstancedMesh groups.
@@ -14,36 +47,43 @@ export function addWorldObjects(world,objects,profile=null){
 
  // Group by visual bucket: kind + color (hex).
  const buckets=new Map();
- const crowns=[];
+ const crowns=crownForms.map(()=>[]);
  for(const o of objects){
   const key=`${o.kind}:${o.color}`;
   if(!buckets.has(key))buckets.set(key,{kind:o.kind,color:o.color,items:[]});
   buckets.get(key).items.push(o);
-  if(o.kind==='tree')crowns.push(o);
+  if(o.kind==='tree'){
+   const seed=treeSeed(o),form=o.vegetation==='scrub'?0:seed%crowns.length;
+   crowns[form].push({object:o,seed});
+  }
  }
 
- // Shared crown geometry (all tree crowns use the same cone shape, scaled per-instance).
- const crownGeom=new T.ConeGeometry(1,1,7);
- const crownMat=new Material(matOpts(0x40583c,lambert?{}:{roughness:1}));
-
- if(crowns.length){
-  const mesh=new T.InstancedMesh(crownGeom,crownMat,crowns.length);
-  mesh.name='instanced-crowns';
+ for(const [form,items] of crowns.entries()){
+  if(!items.length)continue;
+  const {width,height,offset}=crownForms[form];
+  const mesh=new T.InstancedMesh(crownGeometry(form,lambert),new Material(matOpts(0xffffff,{vertexColors:true})),items.length);
+  mesh.name=`instanced-crowns-${form}`;
   mesh.castShadow=true;mesh.receiveShadow=true;
-  for(let i=0;i<crowns.length;i++){
-   const o=crowns[i],h=o.size[1];
-   _pos.set(o.position[0],o.position[1]+h*.35,o.position[2]);
-   _scale.set(h*.32,h*.9,h*.32);
+  for(const [i,{object:o,seed}] of items.entries()){
+   const h=o.size[1],radius=h*width*(.85+((seed>>>12)&15)/60);
+   _pos.set(o.position[0],o.position[1]+h*offset,o.position[2]);
+   _scale.set(radius,h*height,radius*(.8+((seed>>>16)&15)/50));
+   _quat.setFromAxisAngle(up,(seed>>>20)*Math.PI*2/4096);
    _mat.compose(_pos,_quat,_scale);
    mesh.setMatrixAt(i,_mat);
+   mesh.setColorAt(i,tint.setHex(crownColors[(seed>>>4)%crownColors.length]));
   }
-  mesh.instanceMatrix.needsUpdate=true;
   world.add(mesh);
  }
 
  // Shared geometries per kind (reused across color buckets).
  const sharedGeometries=new Map();
  function getGeometry(kind,o){
+  if(kind==='tree'){
+   const [width,height,depth]=o.size,key=`trunk:${width}:${height}:${depth}`;
+   if(!sharedGeometries.has(key))sharedGeometries.set(key,new T.CylinderGeometry(.24,.5,height,7).scale(width,1,depth));
+   return sharedGeometries.get(key);
+  }
   if(kind==='cone'){
    const key=`cone:${o.size[0]}:${o.size[1]}`;
    if(!sharedGeometries.has(key))sharedGeometries.set(key,new T.ConeGeometry(o.size[0]/2,o.size[1],16));

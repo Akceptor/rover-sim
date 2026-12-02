@@ -15,6 +15,21 @@ test('deadband, gradual start, neutral stop and brake-before-reverse',async()=>u
  run(p,3,-.5);assert.ok(p.state().speed<-.15);run(p,2);assert.ok(Math.abs(p.state().speed)<.04);
  p.reset();assert.deepEqual(p.state().driveDemand,[0]);
 }));
+test('uphill throttle builds drive torque even when the rover initially rolls downhill',async()=>{
+ for(const [id,degrees] of [['mn168',15],['mn168',20],['heavy-crawler',5],['tracked-crawler',10]]){
+  const size=21,grade=Math.tan(degrees*Math.PI/180);
+  const terrain={version:1,name:'Uphill fixture',size,spacing:1,home:{lat:50,lon:30,alt:0},attribution:'Test',
+   heights:Array.from({length:size*size},(_,i)=>(Math.floor(i/size)-(size-1)/2)*grade)};
+  const p=await Physics.create(resolveVehicle(id),false,terrain);
+  try{
+   const start=run(p,1).position;
+   const end=run(p,5,1);
+   assert.ok(end.position.x-start.x>.5,`${id} must climb ${degrees}° from rest`);
+   assert.ok(end.speed>.15,`${id} must sustain the climb at ${degrees}°`);
+   assert.ok(end.driveDemand.every(value=>value===1),`${id} must reach full demand`);
+  }finally{p.free();}
+ }
+});
 test('wheeled front steering and profile dimensions follow state and real mass',async()=>using('heavy-crawler',p=>{
  const s=run(p,3,.5,.5);assert.ok(s.position.z>.1);assert.ok(s.heading>10&&s.heading<150);
  assert.equal(s.wheels.length,4);assert.equal(s.wheels[0].x,p.c.wheelbase/2);assert.ok(Math.abs(p.steerAngle+p.c.maxSteer*.5)<1e-6);assert.ok(s.wheels[0].steering<0&&s.wheels[1].steering<s.wheels[0].steering);assert.equal(s.wheels[2].steering,0);assert.ok(Math.abs(p.body.mass()-p.c.mass)<1e-4);
@@ -49,7 +64,7 @@ test('tracked spawn follows track radius, and multi-ray prototype crosses the ra
  const custom=resolveVehicle({profile:'tracked-crawler',trackGeometry:{radius:.09}}),track=await Physics.create(custom,false);
  try{assert.equal(track.spawnHeight(),custom.suspension+.09);}finally{track.free();}
  for(const model of ['ray','multi-ray']){
-  const p=await Physics.create({...resolveVehicle('mn168'),contactModel:model},false);
+  const p=await Physics.create({profile:'mn168',engineForce:2.25,contactModel:model},false);
   try{run(p,2);p.world.createCollider(R.ColliderDesc.cuboid(.25,.012,1).setTranslation(.8,.012,0));const s=run(p,7,.7);assert.ok(s.position.y>.05&&s.position.y<.3);assert.ok(model==='ray'?s.position.x<1:s.position.x>2,`${model}: ${s.position.x}`);}finally{p.free();}
  }
 });

@@ -85,6 +85,7 @@ async function loadElevation(){
   }
  }
 }
+console.log('Terrain stage: elevation');
 const {samples:elevationSamples,attribution,source}=await loadElevation();
 const elevations=elevationSamples.values.map(v=>v[0]);
 const altitude=elevations[(elevations.length-1)/2];
@@ -114,6 +115,7 @@ async function loadImagery(){
  terrain.sources.imagery={item:imageItemUrl,id:imageItem.id,asset:imageItem.assets.visual.href,date:imageItem.properties.datetime,gridMetres:10,terms:'https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice'};
 }
 if(!values['no-imagery']){
+ console.log('Terrain stage: imagery');
  try{await loadImagery();}
  catch(error){
   if(!values['imagery-optional']||values['imagery-item'])throw error;

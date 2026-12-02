@@ -15,10 +15,12 @@ import {addOsmOverlay} from '/osm-view.js';
 import {createLocationMap} from '/location-map.js';
 import {createSavedLocations} from '/saved-locations.js';
 import {createOsmSettings} from '/osm-settings.js';
+import {bindStartupStatus} from '/startup-status.js';
 import {detectWebGLRendererName,formatQualityStatus,loadQualityPreference,resolveGraphicsProfile,saveQualityPreference} from '/graphics-quality.js';
 if(new URLSearchParams(location.search).has('camera-output'))document.documentElement.dataset.cameraOutput='true';
 const cameraVideo=new CameraVideo(),videoLoss=createVideoLoss();
 const $=id=>document.getElementById(id),canvas=$('view'),viewport=$('viewport'),settingsDialog=$('settingsDialog');
+const updateStartupStatus=bindStartupStatus($('startupStatus'),$('startupElapsed'),$('startupDetails'));
 const renderer=new T.WebGLRenderer({canvas,antialias:true});renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1;renderer.setClearColor(0xa4c8db);
 const rendererName=detectWebGLRendererName(renderer);
 let graphicsProfile=resolveGraphicsProfile({preference:loadQualityPreference(globalThis.localStorage),rendererName,devicePixelRatio:globalThis.devicePixelRatio});
@@ -75,7 +77,7 @@ function setup(m){
   vehicleEffects=createVehicleEffects(world,{track:c.track,groundHeight:m.terrain?(x,z)=>terrainHeight(m.terrain,x,z):()=>0});
   $('landscape').textContent=m.terrain?`${m.terrain.name} · ${(m.terrain.size-1)*m.terrain.spacing} m`:'100 × 100 m playground';
   addOsmOverlay(world,m.overlay,m.terrain,graphicsProfile);$('osmAttribution').hidden=!hasOsmFeatures(m.overlay);
-  $('waterLegend').hidden=!(m.overlay?.water?.features?.length||m.overlay?.waterFeatureCount||m.overlay?.water?.legacyMapping);$('waterLegend').textContent=`Water simulation · inferred levels · shallow ≤ ${Math.round((m.overlay?.waterSettings?.maxCrossingDepth??.2)*100)} cm · deep/unknown: sinks rover and loses video · seasonal water assumed wet${m.overlay?.water?.legacyMapping?' · Legacy water mapping (original tags unavailable)':''}`;
+  $('waterLegend').hidden=!(m.overlay?.water?.features?.length||m.overlay?.waterFeatureCount||m.overlay?.water?.legacyMapping);$('waterLegend').textContent=`Water simulation · inferred levels · shallow ≤ ${Math.round((m.overlay?.waterSettings?.maxCrossingDepth??.2)*100)} cm · deep/unknown: sinks after 1 m from entry · seasonal water assumed wet${m.overlay?.water?.legacyMapping?' · Legacy water mapping (original tags unavailable)':''}`;
   const approximation=terrainApproximationWarning(m.terrain);$('terrainWarning').textContent=approximation;$('terrainWarning').hidden=!approximation;
   $('terrainAttribution').textContent=m.terrain?.attribution??'';cameraVideo.attribution=[m.terrain?.attribution,hasOsmFeatures(m.overlay)?'© OpenStreetMap contributors · https://www.openstreetmap.org/copyright':null,'Weather: open-meteo.com (CC BY 4.0)'].filter(Boolean).join(' · ');
   const groundObj=m.world.find(o=>o.kind==='ground');if(groundObj)box(groundObj.size,groundObj.color,world).position.fromArray(groundObj.position);
@@ -151,13 +153,17 @@ function render(){requestAnimationFrame(render);const now=performance.now(),effe
     $('speed').textContent=s.speed.toFixed(2);$('heading').textContent=`${Math.round(s.heading).toString().padStart(3,'0')}°`;$('time').textContent=s.simTime.toFixed(1);$('rate').textContent=s.rate;
     for(const [id,value,index]of [['steer',s.inputs.steering,config.steering.channel-1],['throttle',s.inputs.throttle,config.throttle.channel-1]]){$(id).textContent=`${value.toFixed(2)}${s.raw[index]?` · ${s.raw[index]} µs`:''}`;$(id+'Meter').value=value;}
     const online=performance.now()-lastReceive<2000;const connectionText=!online?'Backend offline':mode==='standalone'?'Standalone physics active':s.connected?'JSON connected':s.resetPending?'Restart SITL to continue':'Waiting for SITL · physics held';if($('connection').textContent!==connectionText)$('connection').textContent=connectionText;$('connection').dataset.state=!online?'offline':s.connected||mode==='standalone'?'online':'waiting';
+    const {lat,lon}=s.mapPosition??{};
+    const coordinates=Number.isFinite(lat)&&Number.isFinite(lon)?`Lat ${lat.toFixed(7)} · Lon ${lon.toFixed(7)}${online?'':' (last known)'}`:'Lat — · Lon —';
+    if($('roverCoordinates').textContent!==coordinates)$('roverCoordinates').textContent=coordinates;
+    updateStartupStatus(s,online,now);
     const autopilot=online&&s.autopilot?.connected?s.autopilot:null;
     const armText=autopilot?autopilot.armed?'ARMED':'DISARMED':'ARM UNKNOWN',flightText=autopilot?.flightMode??'MODE UNKNOWN';
     for(const [id,text] of [['armState',armText],['flightMode',flightText]])if($(id).textContent!==text)$(id).textContent=text;
     $('armState').dataset.state=autopilot?autopilot.armed?'armed':'disarmed':'unknown';$('flightMode').dataset.state=autopilot?.flightMode?'known':'unknown';
     if(s.wallTime!==previousWall){ratio=(s.simTime-previousTime)/(s.wallTime-previousWall);previousTime=s.simTime;previousWall=s.wallTime;}
     const terrainMessage=s.startTerrain?.message??'';if($('startTerrainStatus').textContent!==terrainMessage)$('startTerrainStatus').textContent=terrainMessage;$('run').disabled=!!s.vehicleStatus&&s.vehicleStatus.status!=='ready'||!!s.startTerrain&&s.startTerrain.status!=='ready'||s.osm?.status==='loading'&&s.osm.hold;
-    $('osmStatus').textContent=s.osm?.message??'';$('retryOsm').hidden=s.osm?.status!=='error';$('retryOsm').disabled=!online||s.startTerrain?.status==='loading';if($('osmLoad'))$('osmLoad').hidden=!s.osm?.message&&s.osm?.status!=='error';
+    const osmMessage=s.osm?.message??'';if($('osmStatus').textContent!==osmMessage)$('osmStatus').textContent=osmMessage;$('retryOsm').hidden=s.osm?.status!=='error';$('retryOsm').disabled=!online||s.startTerrain?.status==='loading';if($('osmLoad'))$('osmLoad').hidden=!osmMessage&&s.osm?.status!=='error';
     const externalPicker=locationMode==='mission-planner',unsafeSelection=externalPicker&&(s.connected||s.autopilot?.connected)&&s.autopilot?.armed!==false;
     const vehicleStatus=s.vehicleStatus??{status:'ready',message:''};$('vehicleStatus').textContent=vehicleStatus.message??'';$('vehicleStatus').dataset.state=vehicleStatus.status;const vehicleUnsafe=mode==='sitl'&&(s.connected||s.autopilot?.connected)&&s.autopilot?.armed!==false;$('vehicleSelect').disabled=!online||vehicleUnsafe||vehicleStatus.status==='loading';$('loadVehicle').disabled=$('vehicleSelect').disabled||!$('vehicleSelect').value;
     $('locationSelect').disabled=!baseLocations.length||!online||s.startTerrain?.status==='loading'||(!externalPicker&&mode==='sitl'&&s.startTerrain?.status==='ready')||(mode==='standalone'&&s.running)||unsafeSelection;$('loadLocation').disabled=$('locationSelect').disabled||!$('locationSelect').value;

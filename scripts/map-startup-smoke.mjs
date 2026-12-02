@@ -12,9 +12,11 @@ try{
  const config=JSON.parse(await fs.readFile('config/default.json'));config.savedLocationsDir=path.join(temp,'saved-locations');config.httpPort=8108;config.udpPort=9015;config.mavlink.port=14573;config.terrain=null;config.osm=false;
  await fs.writeFile(path.join(temp,'config.json'),JSON.stringify(config));
  const url='http://127.0.0.1:8108';
- browser=await chromium.launch({channel:'chrome',headless:true});
+ const smokeOnly=process.argv.includes('--smoke-only');
+ const channel=process.argv.includes('--chromium')?'chromium':'chrome';
+ browser=await chromium.launch({channel,headless:true});
  const failures=[];
- for(const fault of ['none','missing-library','partial-init','setWorld','select','setPicking','update']){
+ for(const fault of smokeOnly?['none']:['none','missing-library','partial-init','setWorld','select','setPicking','update']){
   const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage(),errors=[],diagnostics=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{if(message.type()==='error')diagnostics.push(message.text());});
@@ -34,12 +36,33 @@ try{
    await page.goto(url);
    await page.waitForFunction(()=>document.querySelector('#connection').textContent==='Standalone physics active',null,{timeout:5000});
    await page.waitForFunction(()=>document.querySelectorAll('#locationSelect option').length===6);
+   await page.waitForFunction(()=>document.querySelector('#startupStatus').textContent.includes('Choose a start'));
    await page.selectOption('#locationSelect','kyiv');await page.locator('#loadLocation').click();
    await page.waitForFunction(()=>document.querySelector('#startTerrainStatus').textContent.includes('ready'));
    assert.notEqual(await page.locator('#landscape').textContent(),'Loading landscape');
    assert.match(await page.locator('#landscape').textContent(),/960 m/);
    await page.getByRole('button',{name:'Stop physics',exact:true}).waitFor();
    await page.waitForFunction(()=>Number(document.querySelector('#time').textContent)>0);
+   await page.waitForFunction(()=>document.querySelector('#startupStatus').textContent==='Physics running.');
+   assert.match(await page.locator('#startupDetails').textContent(),/Terrain from bundled or cached data.*Satellite imagery/);
+   if(smokeOnly){
+    const state=()=>fetch(url+'/api/state').then(r=>r.json());
+    const readCoordinates=()=>page.locator('#roverCoordinates').textContent();
+    const startCoordinates=await readCoordinates(),{mapPosition:startPoint,position:before}=await state();
+    const coordinateValues=startCoordinates.match(/-?\d+\.\d{7}/g)?.map(Number);
+    assert.ok(coordinateValues?.length===2&&Math.abs(coordinateValues[0]-startPoint.lat)<.000001&&Math.abs(coordinateValues[1]-startPoint.lon)<.000001,`Displayed ${startCoordinates}; expected ${JSON.stringify(startPoint)}`);
+    await page.locator('#viewport').click();
+    await page.keyboard.down('w');
+    try{
+     await page.waitForFunction(async start=>{
+      const {position}=await fetch('/api/state').then(r=>r.json());
+      return Math.hypot(position.x-start.x,position.z-start.z)>.25;
+     },before,{timeout:10000});
+     for(let i=0;i<20&&(await readCoordinates())===startCoordinates;i++)await delay(100);
+     const currentCoordinates=await readCoordinates();
+     assert.notEqual(currentCoordinates,startCoordinates,`Rover moved to ${JSON.stringify((await state()).mapPosition)}, but the coordinate readout stayed fixed`);
+    }finally{await page.keyboard.up('w');}
+   }
    await page.getByRole('button',{name:'Settings',exact:true}).click();
    await page.getByRole('button',{name:'Start video',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('#videoStatus').textContent.includes('Streaming'),null,{timeout:5000});
@@ -59,7 +82,7 @@ try{
    console.log(`${fault}: live backend, preset loading, timing, camera stream and controls passed`);
   }catch(error){
    const status=await page.locator('#connection').textContent();
-   console.error(`${fault}: ${error.message}\nconnection: ${status}\npage errors: ${[...new Set(errors)].join('; ')}`);
+   console.error(`${fault}: ${error.stack}\nconnection: ${status}\npage errors: ${[...new Set(errors)].join('; ')}`);
    failures.push(fault);
   }finally{await context.close();await group?.stop();}
  }

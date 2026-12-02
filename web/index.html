@@ -38,6 +38,7 @@
     <div id="notice" role="status"></div>
   </section>
   <p id="waterStatus" class="map-hint" role="status" aria-live="polite" hidden></p>
+  <div id="roverCoordinates" class="rover-coordinates" aria-label="Rover coordinates">Lat — · Lon —</div>
   <!-- Controls positioned right below camera view -->
   <div class="timing"><span><b id="rate">—</b> Hz physics</span><span><b id="time">0.0</b> s simulated</span><span id="diagnostics">Waiting for timing data</span></div>
   <section class="controls" aria-label="Simulator controls">
@@ -105,8 +106,10 @@
     <p id="mapTileStatus" class="map-hint" role="status"></p>
   </aside>
   </div>
-  <section id="loadStatusWindow" class="load-window" aria-label="Load status and logs">
-    <div class="load-window-heading"><span class="view-title">LOAD STATUS &amp; LOGS</span></div>
+  <section id="loadStatusWindow" class="load-window" aria-label="Drive readiness">
+    <div class="load-window-heading"><span class="view-title">DRIVE READINESS</span><span id="startupElapsed" class="muted" aria-label="Time in current stage" hidden></span></div>
+    <p id="startupStatus" class="startup-status" role="status">Connecting to the simulator backend…</p>
+    <p id="startupDetails" class="load-log-text muted" hidden></p>
     <div id="terrainLoad" class="load-row" hidden>
       <div class="load-log-content">
         <span class="load-log-tag">TERRAIN</span>

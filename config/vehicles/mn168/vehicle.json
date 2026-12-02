@@ -3,28 +3,28 @@
   "name": "MN168 · 4WD crawler",
   "drivetrain": "wheeled",
 
-  "mass": 3,
-  "length": 0.48,
-  "width": 0.24,
-  "height": 0.12,
-  "wheelbase": 0.30,
-  "track": 0.26,
-  "wheelRadius": 0.065,
-  "wheelWidth": 0.032,
-  "suspension": 0.07,
+  "mass": 1.5,
+  "length": 0.33175,
+  "width": 0.1417,
+  "height": 0.04865,
+  "wheelbase": 0.215,
+  "track": 0.125,
+  "wheelRadius": 0.05,
+  "wheelWidth": 0.023,
+  "suspension": 0.05895,
   "maxSteer": 0.52,
   "steerRate": 6,
   "ackermannFactor": 1,
   "torqueSplit": 0.5,
   "diff": { "front": "locked", "rear": "locked" },
 
-  "engineForce": 4.5,
+  "engineForce": 7,
   "maxSpeed": 1.2,
-  "rollingResistance": 0.5,
-  "brakeImpulse": 0.08,
+  "rollingResistance": 0.25,
+  "brakeImpulse": 0.04,
 
-  "centerOfGravity": { "x": 0, "y": -0.015, "z": 0 },
-  "cameraMount": { "x": 0.1, "y": 0.16, "z": 0 },
+  "centerOfGravity": { "x": 0, "y": -0.0061, "z": 0 },
+  "cameraMount": { "x": 0.069, "y": 0.065, "z": 0 },
   "fpvFov": 85,
 
   "suspensionTuning": {
@@ -57,7 +57,7 @@
   },
 
   "collisionBoxes": [
-    { "size": [0.48, 0.12, 0.24], "position": [0, 0, 0] },
-    { "size": [0.23, 0.16, 0.22], "position": [-0.11, 0.15, 0] }
+    { "size": [0.33175, 0.04865, 0.1417], "position": [0, 0, 0] },
+    { "size": [0.15896, 0.06487, 0.12989], "position": [-0.07603, 0.06081, 0] }
   ]
 }
