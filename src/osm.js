@@ -11,6 +11,8 @@ import {processLandcover} from './osm-landcover.js';
 import {processWater} from './osm-water.js';
 import {createRoadIndex} from './road-index.js';
 import {createWaterIndex} from './water.js';
+import {createLandcoverIndex} from './landcover.js';
+import {addUtility,buildingDetails,utilityGeometry} from './urban-details.js';
 export {overlayOccupies} from './osm-footprints.js';
 
 export const OSM_SCHEMA=1;
@@ -72,23 +74,35 @@ function buildingGeometry(b,t){
 }
 // Convex polygon clipping against a CCW terrain triangle in local north/east space.
 function clip(poly,triangle){let out=poly;for(let i=0;i<3&&out.length;i++){const a=triangle[i],b=triangle[(i+1)%3],side=p=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);const input=out;out=[];let prev=input.at(-1),sp=side(prev);for(const p of input){const s=side(p);if((s>=0)!==(sp>=0)){const f=sp/(sp-s);out.push([prev[0]+f*(p[0]-prev[0]),prev[1]+f*(p[1]-prev[1])]);}if(s>=0)out.push(p);prev=p;sp=s;}}return out;}
-function drape(poly,t,vertices){
+function drape(poly,t,vertices,height=.035){
  const h=(t.size-1)*t.spacing/2,s=t.spacing;
  const imin=Math.max(0,Math.floor((Math.min(...poly.map(p=>p[0]))+h)/s)),imax=Math.min(t.size-2,Math.floor((Math.max(...poly.map(p=>p[0]))+h)/s));
  const jmin=Math.max(0,Math.floor((Math.min(...poly.map(p=>p[1]))+h)/s)),jmax=Math.min(t.size-2,Math.floor((Math.max(...poly.map(p=>p[1]))+h)/s));
  for(let i=imin;i<=imax;i++)for(let j=jmin;j<=jmax;j++){
   const x=i*s-h,z=j*s-h,a=[x,z],b=[x+s,z],c=[x,z+s],d=[x+s,z+s];
-  for(const tri of [[a,b,c],[b,d,c]]){const p=clip(poly,tri);for(let k=1;k<p.length-1;k++)for(const v of [p[0],p[k+1],p[k]])vertices.push(v[0],sample(t,...v)+.035,v[1]);}
+  for(const tri of [[a,b,c],[b,d,c]]){const p=clip(poly,tri);for(let k=1;k<p.length-1;k++)for(const v of [p[0],p[k+1],p[k]])vertices.push(v[0],sample(t,...v)+(typeof height==='function'?height(v):height),v[1]);}
  }
 }
-function roadGeometry(r,t){
- const vertices=[],shoulders=[],grass=[],radius=r.width/2,material=roadMaterial(r);
+function roadGeometry(r,t,blocked){
+ const vertices=[],shoulders=[],grass=[],utilities=utilityGeometry(),radius=r.width/2,material=roadMaterial(r);
  const half=(t.size-1)*t.spacing/2;
+ let distance=0,nextUtility=6,utilityIndex=0;
  for(let i=1;i<r.points.length;i++){
   const a=r.points[i-1],b=r.points[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
   if(!length)continue;
   const point=(u,offset)=>[a[0]+dx*u-dz/length*offset,a[1]+dz*u+dx/length*offset];
   drape([point(0,radius),point(1,radius),point(1,-radius),point(0,-radius)],t,vertices);
+  if(material.paved&&radius>=.5){
+   while(nextUtility<distance+length){
+    const along=nextUtility-distance,grate=utilityIndex%2===1;
+    const p=point(along/length,grate?(radius-.24)*(utilityIndex%4===1?1:-1):0);
+    if(along>=.4&&along<=length-.4&&Math.abs(p[0])<half&&Math.abs(p[1])<half&&!blocked(p)){
+     addUtility((poly,out,height)=>drape(poly,t,out,height),utilities,p,[dx/length,dz/length],.039,grate);
+    }
+    nextUtility+=14;utilityIndex++;
+   }
+  }
+  distance+=length;
   if(material.paved||material.id==='grass')continue;
   const steps=Math.ceil(length/2.5);
   for(const side of [-1,1]){
@@ -108,7 +122,7 @@ function roadGeometry(r,t){
  }
  // Round caps and joins overlap strips; depthWrite=false avoids coplanar road/road fighting.
  for(const p of r.points)drape(Array.from({length:16},(_,i)=>[p[0]+radius*Math.cos(i*Math.PI/8),p[1]+radius*Math.sin(i*Math.PI/8)]),t,vertices);
- return {id:r.id,paved:r.paved,material:material.id,vertices,...(shoulders.length?{shoulders,grass}:{})};
+ return {id:r.id,paved:r.paved,material:material.id,vertices,utilities,...(shoulders.length?{shoulders,grass}:{})};
 }
 function mappedGrass(o,t,water){
  if(!o.landcover?.some(a=>a.kind==='grass'))return [];
@@ -126,5 +140,14 @@ function mappedGrass(o,t,water){
 }
 export function overlayGeometry(o,t){
  const water=prepareWater(o,t);
- return {buildings:o.buildings.map(b=>buildingGeometry(b,t)),roads:o.roads.map(r=>roadGeometry(r,t)),landcover:o.landcover??[],grass:mappedGrass(o,t,water),trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water};
+ const buildingAt=createLandcoverIndex(o.buildings,t),roadAt=createRoadIndex(o,t),waterAt=createWaterIndex(water,t);
+ const half=(t.size-1)*t.spacing/2;
+ const inBounds=([x,z])=>Math.abs(x)<=half&&Math.abs(z)<=half;
+ const blocked=(x,z)=>buildingAt(x,z)||waterAt(x,z);
+ const buildings=o.buildings.map(b=>{
+  const mesh=buildingGeometry(b,t);
+  const occupied=([x,z])=>blocked(x,z)||roadAt(x,z).road;
+  return {...mesh,...buildingDetails(b,mesh.top,(poly,out,height)=>drape(poly,t,out,height),occupied,inBounds)};
+ });
+ return {buildings,roads:o.roads.map(r=>roadGeometry(r,t,([x,z])=>blocked(x,z))),landcover:o.landcover??[],grass:mappedGrass(o,t,water),trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water};
 }

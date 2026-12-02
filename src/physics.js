@@ -22,6 +22,7 @@ export class Physics {
     this.waterAt=createWaterIndex(geometry?.water,terrain);this.waterSettings=normalizeWaterSettings(waterSettings);this.waterFailure=null;this.waterEncounter=null;this.waterHazard=null;this.waterEntry=null;
     if(terrain){const {vertices,indices}=terrainMesh(terrain);this.terrainCollider=this.world.createCollider(R.ColliderDesc.trimesh(vertices,indices).setFriction(.9));}
     this.detailGround=this.terrainCollider;
+    this.sidewalkHandles=new Set();
     this.detailHalf=terrain?(terrain.size-1)*terrain.spacing/2:50;
     for(const o of (terrain?(obstacles?terrainObjects(terrain,overlay,geometry?.water):[]):(obstacles?playground:playground.slice(0,1)))){
       const [x,y,z]=o.position,a=o.angle??0;
@@ -31,12 +32,21 @@ export class Physics {
       const collider=this.world.createCollider(shape.setFriction(.9),body);
       if(o===playground[0])this.detailGround=collider;
     }
-    if(overlay)for(const building of (geometry??overlayGeometry(overlay,terrain)).buildings)for(const prism of building.prisms){
-      const shape=R.ColliderDesc.convexHull(new Float32Array(prism));
-      if(!shape)throw Error(`Invalid building collider: ${building.id}`);
-      this.world.createCollider(shape.setFriction(.9));
+    for(const building of geometry?.buildings??[]){
+      for(const prism of building.prisms){
+        const shape=R.ColliderDesc.convexHull(new Float32Array(prism));
+        if(!shape)throw Error(`Invalid building collider: ${building.id}`);
+        this.world.createCollider(shape.setFriction(.9));
+      }
+      if(building.sidewalk?.length){
+        const vertices=Float32Array.from([...building.sidewalk,...building.curb]);
+        const indices=Uint32Array.from({length:vertices.length/3},(_,i)=>i);
+        const flags=R.TriMeshFlags.FIX_INTERNAL_EDGES|R.TriMeshFlags.DELETE_DEGENERATE_TRIANGLES|R.TriMeshFlags.DELETE_DUPLICATE_TRIANGLES;
+        const shape=R.ColliderDesc.trimesh(vertices,indices,flags);
+        this.sidewalkHandles.add(this.world.createCollider(shape.setFriction(.9)).handle);
+      }
     }
-    for(const b of (geometry??(overlay?overlayGeometry(overlay,terrain):null))?.barriers??[]){
+    for(const b of geometry?.barriers??[]){
       const [x,y,z]=b.position,[sx,sy,sz]=b.size,shape=b.shape==='cylinder'?R.ColliderDesc.cylinder(sy/2,sx/2):R.ColliderDesc.cuboid(sx/2,sy/2,sz/2);
       this.world.createCollider(shape.setTranslation(x,y,z).setRotation({x:0,y:Math.sin(-b.angle/2),z:0,w:Math.cos(b.angle/2)}).setFriction(.9));
     }
@@ -75,6 +85,7 @@ export class Physics {
   }
   tuneWheel(i,n){const t=this.c.suspensionTuning;this.car.setWheelSuspensionStiffness(i,t.stiffness/n);this.car.setWheelSuspensionCompression(i,t.compression/n);this.car.setWheelSuspensionRelaxation(i,t.relaxation/n);this.car.setWheelMaxSuspensionTravel(i,t.travel);this.car.setWheelMaxSuspensionForce(i,t.maxForce/n);this.car.setWheelFrictionSlip(i,t.grip);}
   contactMaterial(at,collider){
+    if(at&&this.sidewalkHandles.has(collider?.handle))return roadMaterials.asphalt;
     if(!at||!this.terrainCollider||collider?.handle!==this.terrainCollider.handle)return roadMaterials.ground;
     const water=this.waterAt(at.x,at.z);
     if(water&&water.depth!==0&&at.y<=water.surfaceY+.02){
@@ -248,7 +259,7 @@ export class Physics {
         const available=load*t.grip*material.grip,magnitude=Math.hypot(longitudinal,sideways),ratio=magnitude>available?available/(magnitude||1):1;
         longitudinal*=ratio;sideways*=ratio;
         this.body.addForceAtPoint(add(scale(normal,load+detailLift(detail,material,longitudinalSpeed,load)),add(scale(tangent,longitudinal),scale(lateral,sideways))),at,true);
-        track.contacts.push({x,y:-hit.timeOfImpact,z:track.z,contact:true,normalForce:load,longitudinalForce:longitudinal,lateralForce:sideways,ground:this.terrainCollider?.handle===hit.collider.handle,position:at,surface:material.id,roadOffset:material.offset??(material.road?.035:0)});
+        track.contacts.push({x,y:-hit.timeOfImpact,z:track.z,contact:true,normalForce:load,longitudinalForce:longitudinal,lateralForce:sideways,ground:this.terrainCollider?.handle===hit.collider.handle||this.sidewalkHandles.has(hit.collider.handle),position:at,surface:material.id,roadOffset:material.offset??(material.road?.035:0)});
         measuredSpeed+=longitudinalSpeed;hits++;
       }
       track.speed=hits?measuredSpeed/hits:localSpeed;track.distance+=track.speed*h;track.rotation=track.distance/g.radius;
@@ -261,8 +272,21 @@ export class Physics {
     const wheels=this.wheelPositions.map((p,g)=>{const group=this.wheelGroups[g],i=group[Math.floor(group.length/2)];return {...p,y:-(this.car.wheelSuspensionLength(i)??this.c.suspension),rotation:this.car.wheelRotation(i)??0,steering:this.car.wheelSteering(i)??0,contact:group.some(j=>this.car.wheelIsInContact(j)),normalForce:group.reduce((sum,j)=>sum+(this.car.wheelSuspensionForce(j)??0),0)};});
     const groundContacts=[];
     if(!this.waterFailure&&this.car&&this.terrainCollider)for(const group of this.wheelGroups){
-      const i=[group[Math.floor(group.length/2)],...group].find(j=>this.car.wheelIsInContact(j)&&(this.car.wheelSuspensionForce(j)??0)>0&&this.car.wheelGroundObject(j)?.handle===this.terrainCollider.handle);
-      if(i!==undefined){const at=this.car.wheelContactPoint(i);if(at){const water=this.waterAt(at.x,at.z),wet=water&&water.depth!==0&&at.y<=water.surfaceY+.02,material=wet?roadMaterials.water:this.roadAt(at.x,at.z);groundContacts.push({position:at,surface:material.id,offset:wet?Math.max(0,water.surfaceY-at.y):(material.road?.035:0)});}}
+      const i=[group[Math.floor(group.length/2)],...group].find(j=>{
+        if(!this.car.wheelIsInContact(j)||(this.car.wheelSuspensionForce(j)??0)<=0)return false;
+        const handle=this.car.wheelGroundObject(j)?.handle;
+        return handle===this.terrainCollider.handle||this.sidewalkHandles.has(handle);
+      });
+      if(i!==undefined){
+        const at=this.car.wheelContactPoint(i);
+        if(!at)continue;
+        if(this.sidewalkHandles.has(this.car.wheelGroundObject(i)?.handle)){
+          groundContacts.push({position:at,surface:'asphalt',offset:0});
+          continue;
+        }
+        const water=this.waterAt(at.x,at.z),wet=water&&water.depth!==0&&at.y<=water.surfaceY+.02,material=wet?roadMaterials.water:this.roadAt(at.x,at.z);
+        groundContacts.push({position:at,surface:material.id,offset:wet?Math.max(0,water.surfaceY-at.y):(material.road?.035:0)});
+      }
     }
     for(const track of this.trackStates)for(const contact of track.contacts)if(contact.ground&&contact.normalForce>0)groundContacts.push({position:contact.position,surface:contact.surface,offset:contact.roadOffset});
     return {water:this.waterFailure??{state:this.waterHazard?'wading':this.waterEncounter?'shallow':'dry',controlsDisabled:false,...(this.waterEncounter?{depth:this.waterEncounter.depth,surfaceY:this.waterEncounter.surfaceY,seasonal:this.waterEncounter.seasonal}:{})},position,rotation,velocity,speed:velocity.x*f.x+velocity.y*f.y+velocity.z*f.z,heading:(Math.atan2(f.z,f.x)*180/Math.PI+360)%360,inputs:this.inputs,driveDemand:this.drives.map(drive=>drive.value),wheels,groundContacts,tracks:this.trackStates.map(t=>({...t,contacts:t.contacts.map(c=>({...c}))})),sensor:{timestamp:this.time,imu:{gyro:s.gyro,accel_body:s.accel_body},position:ned({x:position.x,y:position.y-this.spawnHeight(),z:position.z}),velocity:ned(this.sensorVelocity),quaternion:s.quaternion}};

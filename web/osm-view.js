@@ -25,6 +25,30 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
  function push(target,source){for(let i=0;i<source.length;i++)target.push(source[i]);}
  const materials=new Map();
  function material(key,make){let m=materials.get(key);if(!m){m=make();materials.set(key,m);}return m;}
+ function urbanSurface(key,vertices,color,map){
+  if(!vertices?.length)return;
+  const target=batch(key,vertices[0],vertices[2],()=>material(key,()=>{
+   const m=new Material({color,map,side:T.DoubleSide,...(lambert?{}:{roughness:.92})});
+   if(map){m.userData.roadPaved=true;m.userData.roadSurface='asphalt';}
+   return m;
+  }));
+  push(target.positions,vertices);
+  if(map)push(target.uv,roadUV(vertices));
+ }
+ function utilities(details){
+  urbanSurface('u:iron',details?.iron,0x535250);
+  urbanSurface('u:inset',details?.inset,0x252728);
+ }
+ const balconyBox=new T.BoxGeometry(1,1,1);
+ const boxPositions=balconyBox.getAttribute('position'),boxIndex=balconyBox.index;
+ function balconyPart(balcony,key,color,sx,sy,sz,dx,dy,dz){
+  const [x,y,z,angle]=balcony,c=Math.cos(angle),s=Math.sin(angle);
+  const target=batch(key,x,z,()=>material(key,()=>new Material({color})));
+  for(let i=0;i<boxIndex.count;i++){
+   const j=boxIndex.getX(i),u=boxPositions.getX(j)*sx+dx,v=boxPositions.getZ(j)*sz+dz;
+   target.positions.push(x+u*c+v*s,y+boxPositions.getY(j)*sy+dy,z-u*s+v*c);
+  }
+ }
  const makeGrass=()=>material('g:grass',()=>new T.MeshLambertMaterial({color:0x667742,side:T.DoubleSide}));
  function addTuft(x,y,z){
   const tuft=batch('g:grass',x,z,makeGrass,DETAIL_CELL);
@@ -41,6 +65,17 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
   addTuft(x,terrainHeight(terrain,x,z),z);
  }
  for(const b of overlay.buildings){
+  if(b.sidewalk?.length)urbanSurface('p:asphalt',b.sidewalk,0xb7b7b7,roadTexture(true,'asphalt'));
+  urbanSurface('p:curb',b.curb,0xaaa79c);
+  utilities(b.utilities);
+  for(const balcony of b.balconies??[]){
+   balconyPart(balcony,'a:slab',0xa8a398,2.25,.16,1.08,0,-.08,0);
+   balconyPart(balcony,'a:rail',0x535657,2.25,.055,.055,0,.92,-.51);
+   for(const side of [-1,1]){
+    balconyPart(balcony,'a:rail',0x535657,.055,.055,1.05,side*1.1,.92,0);
+   }
+   for(let i=-3;i<=3;i++)balconyPart(balcony,'a:rail',0x535657,.04,.92,.04,i*.365,.46,-.51);
+  }
   const surfaces=buildingSurfaces(b),style=buildingStyle(b.id),p0=surfaces.walls.positions;
   for(const [kind,part]of [['windows',surfaces.walls],['roof',surfaces.roof],['base',surfaces.foundation]]){
    const map=buildingTexture(style,kind),target=batch(`b:${kind}:${map.uuid}`,p0[0],p0[2],()=>material(`b:${kind}:${map.uuid}`,()=>new Material({map,...(useBump&&kind==='windows'?{bumpMap:map,bumpScale:.018}:{}),...(lambert?{}:{roughness:.92}),side:T.DoubleSide})));
@@ -56,6 +91,7 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
   }
  }
  for(const r of overlay.roads){
+  utilities(r.utilities);
   if(r.shoulders?.length){
    const makeShoulder=()=>material('s:gravel',()=>new Material({
     map:roadTexture(false,'gravel'),color:0xbeb494,side:T.DoubleSide,depthWrite:false,
@@ -77,17 +113,18 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
   const target=batch(`r:${surface}`,r.vertices[0],r.vertices[2],()=>material(`r:${surface}`,()=>{const m=new Material({map:roadTexture(r.paved,surface),...(lambert?{}:{roughness:1}),side:T.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});m.userData.roadPaved=!!r.paved;m.userData.roadSurface=surface;return m;}));
   push(target.positions,r.vertices);push(target.uv,roadUV(r.vertices));
  }
+ balconyBox.dispose();
  world.userData.roadMaterials=[...materials.values()].filter(m=>m.userData.roadPaved!==undefined);
  world.userData.roadsideDetail=[];
  for(const [id,b]of batches){
   const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(b.positions,3));if(b.uv.length)geometry.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));geometry.computeVertexNormals();
-  const object=new T.Mesh(geometry,b.make());object.name=`osm-${{b:'buildings',d:'doors',r:'roads',s:'shoulders',g:'grass'}[b.key[0]]}:${id.slice(2)}`;object.receiveShadow=b.key[0]!=='g';
+  const object=new T.Mesh(geometry,b.make());object.name=`osm-${{b:'buildings',d:'doors',r:'roads',s:'shoulders',g:'grass',p:'sidewalks',a:'balconies',u:'utilities'}[b.key[0]]}:${id.slice(2)}`;object.receiveShadow=b.key[0]!=='g';
   if(b.key[0]==='s'||b.key[0]==='g'){
    geometry.computeBoundingBox();
    world.userData.roadsideDetail.push(object);
   }
   if(b.key[0]==='s')object.renderOrder=1;
-  if(b.key[0]==='b')object.castShadow=true;if(b.key[0]==='r')object.renderOrder=1+roadMaterials[b.key.slice(2)].priority/100;
+  if(b.key[0]==='b'||b.key[0]==='a')object.castShadow=true;if(b.key[0]==='r')object.renderOrder=1+roadMaterials[b.key.slice(2)].priority/100;
   world.add(object);
  }
 }

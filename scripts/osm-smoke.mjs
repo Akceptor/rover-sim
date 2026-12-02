@@ -15,6 +15,7 @@ const group=new ProcessGroup({graceMs:2000}),temp=await fs.mkdtemp(path.join(os.
 let browser,overpass;
 const live=process.env.ROVER_OSM_TERRAIN;
 const surfaceFixture=structuredClone(osm),surfaceTypes=['asphalt','concrete','paved','gravel','compacted','dirt','sand','mud','grass'];
+surfaceFixture.elements.find(e=>e.type==='relation'&&e.id===20).tags['building:levels']='3';
 for(const [i,surface]of surfaceTypes.entries()){
  const east=-60+i*14,a=1000+i*2,b=a+1;
  surfaceFixture.elements.push({type:'node',id:a,lat:-70/110574.2758,lon:east/111319.4908},{type:'node',id:b,lat:-27/110574.2758,lon:east/111319.4908},{type:'way',id:2000+i,nodes:[a,b],tags:{highway:'service',width:'6',surface}});
@@ -56,16 +57,18 @@ try{
  assert.ok(scenery.crowns.length>=2&&scenery.crowns.length<=3,'trees use a bounded set of crown silhouettes');
  assert.ok(scenery.colors>=3,'trees use multiple foliage colours');
  const geometry=await page.evaluate(async()=>{
-  const {fpvOutput}=await import('/app.js'),roads=[],shoulders=[],buildings=[];
+  const {fpvOutput}=await import('/app.js'),roads=[],shoulders=[],buildings=[],urban=new Set();
   fpvOutput.scene.traverse(o=>{
    if(o.name.startsWith('osm-roads:'))roads.push(Array.from(o.geometry.attributes.position.array));
    if(o.name.startsWith('osm-shoulders:'))shoulders.push(Array.from(o.geometry.attributes.position.array));
    if(o.name.startsWith('osm-buildings:'))buildings.push({name:o.name,vertices:o.geometry.attributes.position.count,kind:o.name.split(':')[1]});
+   if(o.geometry?.attributes.position?.count&&/^osm-(sidewalks|balconies|utilities):/.test(o.name))urban.add(o.name.split('|')[0]);
   });
-  return {roads,shoulders,buildings};
+  return {roads,shoulders,buildings,urban:[...urban]};
  });
  assert.ok(geometry.roads.length&&geometry.buildings.length);for(const kind of ['windows','roof','base'])assert.ok(geometry.buildings.some(b=>b.kind===kind),`${kind} batch`);
  if(!live){
+  for(const name of ['sidewalks:asphalt','sidewalks:curb','balconies:slab','balconies:rail','utilities:iron','utilities:inset'])assert.ok(geometry.urban.includes(`osm-${name}`),name);
   assert.ok(geometry.shoulders.length,'unpaved fixture roads have visible shoulder meshes');
   const detail = await page.evaluate(async()=>{
    const {fpvOutput}=await import('/app.js'),{updateRoadsideDetail}=await import('/osm-view.js');
