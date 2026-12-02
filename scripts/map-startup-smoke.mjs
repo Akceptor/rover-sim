@@ -19,6 +19,12 @@ try{
  for(const fault of smokeOnly?['none']:['none','missing-library','partial-init','setWorld','select','setPicking','update']){
   const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage(),errors=[],diagnostics=[];
   page.on('pageerror',error=>errors.push(error.message));
+  const driveCommands=[];
+  if(smokeOnly)page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   if(typeof payload!=='string')return;
+   const command=JSON.parse(payload);
+   if(command.type==='keys')driveCommands.push(command);
+  }));
   page.on('console',message=>{if(message.type()==='error')diagnostics.push(message.text());});
   await context.route('https://tile.openstreetmap.org/**',route=>route.abort());
   if(fault==='missing-library')await context.route(/\/leaflet\.(js|css)$/,route=>route.fulfill({status:500,body:'asset unavailable'}));
@@ -53,7 +59,15 @@ try{
     assert.ok(coordinateValues?.length===2&&Math.abs(coordinateValues[0]-startPoint.lat)<.000001&&Math.abs(coordinateValues[1]-startPoint.lon)<.000001,`Displayed ${startCoordinates}; expected ${JSON.stringify(startPoint)}`);
     await page.locator('#viewport').click();
     await page.keyboard.down('w');
+    await page.keyboard.down('ArrowRight');
     try{
+     await page.waitForFunction(async()=>{
+      const {inputs}=await fetch('/api/state').then(r=>r.json());
+      return inputs.throttle===1&&inputs.steering===1;
+     },null,{timeout:5000});
+     assert.ok(driveCommands.some(({throttle})=>throttle>0&&throttle<1),'throttle ramps through partial inputs');
+     assert.ok(driveCommands.some(({steering})=>steering>0&&steering<1),'steering ramps through partial inputs');
+     await page.keyboard.up('ArrowRight');
      await page.waitForFunction(async start=>{
       const {position}=await fetch('/api/state').then(r=>r.json());
       return Math.hypot(position.x-start.x,position.z-start.z)>.25;
@@ -61,7 +75,11 @@ try{
      for(let i=0;i<20&&(await readCoordinates())===startCoordinates;i++)await delay(100);
      const currentCoordinates=await readCoordinates();
      assert.notEqual(currentCoordinates,startCoordinates,`Rover moved to ${JSON.stringify((await state()).mapPosition)}, but the coordinate readout stayed fixed`);
-    }finally{await page.keyboard.up('w');}
+    }finally{await page.keyboard.up('ArrowRight');await page.keyboard.up('w');}
+    await page.waitForFunction(async()=>{
+     const {inputs}=await fetch('/api/state').then(r=>r.json());
+     return inputs.throttle===0&&inputs.steering===0;
+    },null,{timeout:5000});
    }
    await page.getByRole('button',{name:'Settings',exact:true}).click();
    await page.getByRole('button',{name:'Start video',exact:true}).click();

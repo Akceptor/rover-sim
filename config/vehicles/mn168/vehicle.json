@@ -12,7 +12,7 @@
   "wheelRadius": 0.05,
   "wheelWidth": 0.023,
   "suspension": 0.05895,
-  "maxSteer": 0.52,
+  "maxSteer": 0.35,
   "steerRate": 6,
   "ackermannFactor": 1,
   "torqueSplit": 0.5,

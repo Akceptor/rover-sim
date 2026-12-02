@@ -67,7 +67,7 @@ function setup(m){
  $('activeVehicle').textContent=c.name??'MN168';$('activeVehicle').dataset.vehicle=c.id??'mn168';
  if(changed){keys.clear();}activeVehicleId=c.id??'mn168';
  if(c.fpvFov&&camera.fov!==c.fpvFov){camera.fov=c.fpvFov;camera.updateProjectionMatrix();}
- osmSettings?.init(m.osmSettings);$('missionPlannerSetup').hidden=!m.missionPlannerCommand;$('missionPlannerCommand').value=m.missionPlannerCommand??'';locationMode=m.locationMode;baseLocations=m.locations??[];renderLocations(m.favorites??[]);$('locationSelect').value=m.selectedLocation??state?.selectedLocation??locations[0]?.id??'';mapChoice=m.selectedLocation==='map'?m.mapSelection:null;locationMap?.setWorld(m.map);if(mapChoice)locationMap?.select(mapChoice,false);describeLocation();savedLocations?.init(m);config=m.config;mode=m.mode;$('mode').textContent=mode==='sitl'?'ARDUROVER SITL':'STANDALONE · NO AUTOPILOT';$('help').textContent=mode==='sitl'?'Drive using Mission Planner or your MAVLink companion. Browser keys do not control physics.':'W/S or ↑/↓: forward / brake / reverse. A/D or ←/→: steer. Release to stop. Click the view to focus.';$('keyLegend').hidden=mode!=='standalone';for(const id of ['armState','flightMode'])$(id).hidden=mode!=='sitl';
+ osmSettings?.init(m.osmSettings);$('missionPlannerSetup').hidden=!m.missionPlannerCommand;$('missionPlannerCommand').value=m.missionPlannerCommand??'';locationMode=m.locationMode;baseLocations=m.locations??[];renderLocations(m.favorites??[]);$('locationSelect').value=m.selectedLocation??state?.selectedLocation??locations[0]?.id??'';mapChoice=m.selectedLocation==='map'?m.mapSelection:null;locationMap?.setWorld(m.map);if(mapChoice)locationMap?.select(mapChoice,false);describeLocation();savedLocations?.init(m);config=m.config;mode=m.mode;$('mode').textContent=mode==='sitl'?'ARDUROVER SITL':'STANDALONE · NO AUTOPILOT';$('help').textContent=mode==='sitl'?'Drive using Mission Planner or your MAVLink companion. Browser keys do not control physics.':'W/S or ↑/↓: forward / brake / reverse. A/D or ←/→: steer. Tap for small inputs, hold for full input. Release to stop. Click the view to focus.';$('keyLegend').hidden=mode!=='standalone';for(const id of ['armState','flightMode'])$(id).hidden=mode!=='sitl';
   if(crawler){rover.remove(crawler.model);crawler.dispose();}
   crawler=createVehicle(c);rover.add(crawler.model);wheels=crawler.wheels;rover.userData.vehicleRevision=vehicleRevision;
   // Init is resent on reconnect; replace world instead of duplicating objects.
@@ -87,7 +87,7 @@ function setup(m){
 }
 function send(m){if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(m));return true;}
 weatherView.setPreferenceSender(send);
-function connect(){ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}`);ws.onmessage=e=>{const m=JSON.parse(e.data);osmSettings?.message(m);if(m.type==='init'){weatherView.receivePreferences(m.environmentPreferences??null);setup(m);}if(m.type==='environmentPreferences')weatherView.receivePreferences(m.preferences);if(m.type==='favorites')savedLocations?.message(m);if(m.type==='error'){notice(m.message);savedLocations?.message(m);}if(m.type==='state'&&(m.vehicleRevision??0)===vehicleRevision){state=m;lastReceive=performance.now();savedLocations?.state(m);osmSettings?.state(m);}};ws.onclose=()=>{osmSettings?.connection(false);savedLocations?.connection(false);keys.clear();$('connection').textContent='Backend offline · reconnecting';$('connection').dataset.state='offline';setTimeout(connect,1000);};}
+function connect(){ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}`);ws.onmessage=e=>{const m=JSON.parse(e.data);osmSettings?.message(m);if(m.type==='init'){weatherView.receivePreferences(m.environmentPreferences??null);setup(m);}if(m.type==='environmentPreferences')weatherView.receivePreferences(m.preferences);if(m.type==='favorites')savedLocations?.message(m);if(m.type==='error'){notice(m.message);savedLocations?.message(m);}if(m.type==='state'&&(m.vehicleRevision??0)===vehicleRevision){state=m;lastReceive=performance.now();savedLocations?.state(m);osmSettings?.state(m);}};ws.onclose=()=>{osmSettings?.connection(false);savedLocations?.connection(false);release();$('connection').textContent='Backend offline · reconnecting';$('connection').dataset.state='offline';setTimeout(connect,1000);};}
 connect();
 $('run').onclick=()=>send({type:'running',value:!state?.running});$('reset').onclick=()=>send({type:'reset'});
 
@@ -138,9 +138,35 @@ $('fpv').onclick=()=>selectCamera('fpv');$('chase').onclick=()=>selectCamera('ch
 $('settings').onclick=()=>{release();cameraVideo.checkStatus?.();settingsDialog.showModal();};$('closeSettings').onclick=()=>settingsDialog.close();
 viewport.addEventListener('pointerdown',()=>viewport.focus());
 const keys=new Set(),valid=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'];
-addEventListener('keydown',e=>{if(state?.water?.controlsDisabled||mode!=='standalone'||settingsDialog.open||document.activeElement!==viewport)return;const k=e.key.toLowerCase();if(valid.includes(k)){e.preventDefault();keys.add(k);}});addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-function release(){keys.clear();send({type:'keys',steering:0,throttle:0});}addEventListener('blur',release);viewport.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
-setInterval(()=>{if(mode==='standalone'&&!state?.water?.controlsDisabled)send({type:'keys',throttle:Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown')),steering:Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'))});},80);
+const throttleKeys={direction:0,startedAt:0,initial:.22,rampMs:650};
+const steeringKeys={direction:0,startedAt:0,initial:.25,rampMs:450};
+function keyAxis(axis,direction,now){
+ if(axis.direction!==direction){axis.direction=direction;axis.startedAt=now;}
+ const progress=Math.min(1,(now-axis.startedAt)/axis.rampMs);
+ return direction*(axis.initial+(1-axis.initial)*progress);
+}
+function sendDriveKeys(){
+ if(mode!=='standalone'||state?.water?.controlsDisabled)return;
+ const now=performance.now();
+ const throttle=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
+ const steering=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+ send({type:'keys',throttle:keyAxis(throttleKeys,throttle,now),steering:keyAxis(steeringKeys,steering,now)});
+}
+addEventListener('keydown',e=>{
+ if(state?.water?.controlsDisabled||mode!=='standalone'||settingsDialog.open||document.activeElement!==viewport)return;
+ const k=e.key.toLowerCase();
+ if(!valid.includes(k))return;
+ e.preventDefault();
+ if(!e.repeat&&!keys.has(k)){keys.add(k);sendDriveKeys();}
+});
+addEventListener('keyup',e=>{if(keys.delete(e.key.toLowerCase()))sendDriveKeys();});
+function release(){
+ keys.clear();
+ throttleKeys.direction=steeringKeys.direction=0;
+ if(mode==='standalone')send({type:'keys',steering:0,throttle:0});
+}
+addEventListener('blur',release);viewport.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
+setInterval(sendDriveKeys,40);
 const mount=new T.Vector3(),target=new T.Vector3(),chasePosition=new T.Vector3();let previousTime=0,previousWall=0,ratio=0;
 let effectsTime=performance.now();
 function render(){requestAnimationFrame(render);const now=performance.now(),effectsDt=(now-effectsTime)/1000;effectsTime=now;const width=viewport.clientWidth,height=viewport.clientHeight;if(canvas.width!==Math.floor(width*renderer.getPixelRatio())||canvas.height!==Math.floor(height*renderer.getPixelRatio())){renderer.setSize(width,height,false);for(const c of [camera,chase]){c.aspect=width/height;c.updateProjectionMatrix();}}
@@ -149,7 +175,7 @@ function render(){requestAnimationFrame(render);const now=performance.now(),effe
     vehicleEffects?.update(rover.position,rover.quaternion,s.speed,effectsDt,grounded&&now-lastReceive<500,scene.userData.terrain?s.groundContacts:undefined);
     mount.set(v.cameraMount?.x||0,v.cameraMount?.y||0,v.cameraMount?.z||0).applyQuaternion(rover.quaternion).add(rover.position);camera.position.copy(mount);const pan=(s.camera?.panDeg??0)*Math.PI/180,tilt=(s.camera?.tiltDeg??0)*Math.PI/180;target.set(Math.cos(tilt)*Math.cos(pan),Math.sin(tilt),Math.cos(tilt)*Math.sin(pan)).applyQuaternion(rover.quaternion).add(mount);camera.up.set(0,1,0).applyQuaternion(rover.quaternion);camera.lookAt(target);
     chasePosition.set(-Math.max(1.8,config.vehicle.length*3),Math.max(1.05,config.vehicle.length*1.5),Math.max(.5,config.vehicle.width*1.5)).applyQuaternion(rover.quaternion).add(rover.position);chase.position.lerp(chasePosition,.12);chase.lookAt(rover.position.clone().add(new T.Vector3(0,.1,0)));
-    const lost=!!s.water?.controlsDisabled;canvas.dataset.signal=lost?'lost':'ok';$('waterStatus').hidden=!lost;$('waterStatus').textContent=lost?`${s.water.reason} — Rover ${s.water.state==='submerged'?'submerged':'sinking'}. Controls disabled. Reset vehicle to recover${mode==='sitl'?' after stopping SITL':''}.`:'';viewport.querySelector('.osd').style.visibility=lost?'hidden':'';viewport.setAttribute('aria-disabled',String(lost));$('keyLegend').hidden=mode!=='standalone'||lost;if(lost)keys.clear();$('help').textContent=lost?'Driving disabled after water ingress. Reset vehicle to recover.':mode==='standalone'?'W/S or ↑/↓: forward / brake / reverse. A/D or ←/→: steer. Release to stop. Click the view to focus.':'Drive using Mission Planner or your MAVLink companion. Browser keys do not control physics.';
+    const lost=!!s.water?.controlsDisabled;canvas.dataset.signal=lost?'lost':'ok';$('waterStatus').hidden=!lost;$('waterStatus').textContent=lost?`${s.water.reason} — Rover ${s.water.state==='submerged'?'submerged':'sinking'}. Controls disabled. Reset vehicle to recover${mode==='sitl'?' after stopping SITL':''}.`:'';viewport.querySelector('.osd').style.visibility=lost?'hidden':'';viewport.setAttribute('aria-disabled',String(lost));$('keyLegend').hidden=mode!=='standalone'||lost;if(lost&&keys.size)release();$('help').textContent=lost?'Driving disabled after water ingress. Reset vehicle to recover.':mode==='standalone'?'W/S or ↑/↓: forward / brake / reverse. A/D or ←/→: steer. Tap for small inputs, hold for full input. Release to stop. Click the view to focus.':'Drive using Mission Planner or your MAVLink companion. Browser keys do not control physics.';
     $('speed').textContent=s.speed.toFixed(2);$('heading').textContent=`${Math.round(s.heading).toString().padStart(3,'0')}°`;$('time').textContent=s.simTime.toFixed(1);$('rate').textContent=s.rate;
     for(const [id,value,index]of [['steer',s.inputs.steering,config.steering.channel-1],['throttle',s.inputs.throttle,config.throttle.channel-1]]){$(id).textContent=`${value.toFixed(2)}${s.raw[index]?` · ${s.raw[index]} µs`:''}`;$(id+'Meter').value=value;}
     const online=performance.now()-lastReceive<2000;const connectionText=!online?'Backend offline':mode==='standalone'?'Standalone physics active':s.connected?'JSON connected':s.resetPending?'Restart SITL to continue':'Waiting for SITL · physics held';if($('connection').textContent!==connectionText)$('connection').textContent=connectionText;$('connection').dataset.state=!online?'offline':s.connected||mode==='standalone'?'online':'waiting';
