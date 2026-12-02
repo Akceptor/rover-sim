@@ -12,7 +12,7 @@ import {terrain} from './fixtures/osm.js';
 import {processOsm} from '../src/osm.js';
 import {SavedLocations} from '../src/saved-locations.js';
 
-test('OSM retry preserves saved crossing threshold and backend locks out submerged controls',async()=>{
+test('deferred OSM retry preserves saved crossing threshold and backend locks out submerged controls',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'water-backend-'));let child,ws,overpass,timer,requests=0,logs='';
  const node=(id,x,z)=>({type:'node',id,lat:x/110574.2758,lon:z/111319.4908});
  const raw={elements:[node(1,3,-8),node(2,3,8),{type:'way',id:10,nodes:[1,2],tags:{waterway:'stream',width:'2',depth:'0.15'}}]};
@@ -26,11 +26,11 @@ test('OSM retry preserves saved crossing threshold and backend locks out submerg
   const wait=async predicate=>{for(let i=0;i<500;i++){if(child.exitCode!==null)assert.fail(logs);try{const s=await state();if(predicate(s))return s;}catch{}await delay(20);}assert.fail('water backend timeout: '+logs);};
   await wait(s=>s.mode==='standalone');ws=new WebSocket(url.replace('http:','ws:'),{origin:url});let init;
   ws.on('message',b=>{const m=JSON.parse(b);if(m.type==='init')init=m;});await once(ws,'open');
-  ws.send(JSON.stringify({type:'selectLocation',id:saved.id}));await wait(s=>s.startTerrain.status==='ready');
+  ws.send(JSON.stringify({type:'selectLocation',id:saved.id}));await wait(s=>s.startTerrain.status==='ready'&&s.running);
   assert.equal(init.overlay.waterSettings.maxCrossingDepth,.1);
-  ws.send(JSON.stringify({type:'retryOsm'}));await wait(s=>requests>0&&s.osm.status==='ready');
+  ws.send(JSON.stringify({type:'retryOsm'}));await wait(s=>requests>0&&s.osm.status==='deferred');
   assert.equal(init.overlay.waterSettings.maxCrossingDepth,.1,'retry retains saved policy');
-  ws.send(JSON.stringify({type:'running',value:true}));timer=setInterval(()=>ws.send(JSON.stringify({type:'keys',throttle:1,steering:0})),100);
+  timer=setInterval(()=>ws.send(JSON.stringify({type:'keys',throttle:1,steering:0})),100);
   await wait(s=>s.water.controlsDisabled);clearInterval(timer);timer=null;
   ws.send(JSON.stringify({type:'keys',throttle:-1,steering:1}));await delay(100);assert.equal((await state()).inputs.throttle,0);
   ws.send(JSON.stringify({type:'reset'}));await wait(s=>!s.water.controlsDisabled);assert.ok((await state()).position.y>0);
