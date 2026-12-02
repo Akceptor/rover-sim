@@ -84,8 +84,11 @@ try{
    await page.getByRole('button',{name:'Settings',exact:true}).click();
    await page.getByRole('button',{name:'Start video',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('#videoStatus').textContent.includes('Streaming'),null,{timeout:5000});
-   const video=()=>fetch(url+'/api/video').then(r=>r.json()),before=(await video()).frames;
-   await delay(300);assert.ok((await video()).frames>before,'camera produces fresh frames');
+   const {frames:initialFrames}=await fetch(url+'/api/video').then(r=>r.json());
+   await page.waitForFunction(async initialFrames=>{
+    const {frames}=await fetch('/api/video').then(r=>r.json());
+    return frames>initialFrames;
+   },initialFrames,{polling:100,timeout:5000});
    await page.getByRole('button',{name:'Stop video',exact:true}).click();await page.keyboard.press('Escape');
    await page.getByRole('button',{name:'Chase',exact:true}).click();
    assert.equal(await page.locator('#camera').inputValue(),'chase');
