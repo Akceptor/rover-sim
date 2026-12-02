@@ -182,3 +182,18 @@ Set a wheeled profile's `contactModel` to `"multi-ray"` to try three bounded lon
 Tracks use five spring/damper contacts per side, independent longitudinal drive, and lateral skid resistance limited by local support and grip. Missing contacts provide no traction. Each side's visual tread motion follows its simulated movement. This omits individual physical links, belt tension, compliance and detailed slip/soil mechanics.
 
 Run `node --test test/vehicles.test.js test/vehicle-physics.test.js test/vehicle-render.test.js test/vehicle-session.test.js test/vehicle-backend.test.js` for profile, calibration, low-speed start/stop/reverse, steering, pivot, step/slope and contact-loss checks. `npm run test:vehicles` verifies browser selection and animation in Chrome. The full `npm test` suite also covers terrain, location, weather and streaming behavior.
+
+## Further plans
+
+### Bench-test the physical flight controller
+
+Run a board-specific ArduRover Simulation on Hardware build on the rover's flight controller, with Rover Sim supplying physics and simulated sensors over UDP through ArduPilot's external JSON backend. Confirm support for the exact controller model and its network interface before building firmware. [ArduPilot Simulation on Hardware](https://ardupilot.org/dev/docs/sim-on-hardware.html)
+
+Use desktop SITL for routine driving and mission tests. Use the controller bench to verify the hardware and wiring intended for the rover:
+
+- Connect Mission Planner and the companion computer through the intended telemetry links. Check port assignments, baud rates, and MAVLink routing.
+- Run a virtual mission with the real control links. Where the receiver is supported, check RC channel mapping and mode switches. Drop the RC and telemetry links individually and observe the configured failsafe behavior.
+- Observe controller loop timing, CPU load, and onboard logging during the mission. The simulation firmware adds load, so these measurements characterize the bench setup.
+- With the ESC and steering servo disconnected, measure steering and throttle channel assignments, direction, trim, and PWM endpoints if the build supports physical outputs.
+
+Verify the JSON exchange, EKF readiness, and MAVLink telemetry before the first virtual drive. Real GPS reception, vibration, power behavior under motor load, and traction remain field-test items.
