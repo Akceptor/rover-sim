@@ -5,7 +5,7 @@ import * as T from 'three';
 export function createCrawler(c){
  const model=new T.Group();model.name='MN-168';
  const materials={
-  paint:new T.MeshStandardMaterial({color:0xc8994e,roughness:.43,metalness:.22}),
+  paint:new T.MeshStandardMaterial({color:0xc8994e,roughness:.76,metalness:.05}),
   grille:new T.MeshStandardMaterial({color:0x55554d,roughness:.65,metalness:.35}),
   edge:new T.MeshStandardMaterial({color:0x8f6631,roughness:.55}),
   black:new T.MeshStandardMaterial({color:0x191d1c,roughness:.8}),
@@ -80,7 +80,31 @@ export function createCrawler(c){
   const mirror=mesh(new T.SphereGeometry(.011,12,10),materials.black);mirror.scale.set(.45*sx,1.1*sy,sz);mirror.position.set(.178*sx,.135*sy,side*.111*sz);
  }
  b([.45,.01,.23],[-.005,.092,0],materials.paint,model,'body-deck');
- b([.174,.012,.24],[.153,.104,0],materials.paint,model,'hood');
+ // The bonnet has a shallow inset between raised shoulders and a bevel above the grille.
+ const hoodSections=[
+  // x, outside half-width, shoulder height, inset half-width, inset height
+  [.069,.119,.122,.066,.117],
+  [.094,.12,.12,.069,.112],
+  [.196,.12,.114,.075,.105],
+  [.223,.119,.111,.077,.105],
+  [.241,.114,.098,.077,.098],
+ ];
+ const hoodVertices=[],hoodIndices=[];
+ for(const [x,width,shoulder,inset,center] of hoodSections){
+  for(const [y,z] of [[.097,-width],[shoulder,-width],[shoulder,-inset-.008],[center,-inset],[center,inset],[shoulder,inset+.008],[shoulder,width],[.097,width]]){
+   hoodVertices.push(x*sx,y*sy,z*sz);
+  }
+ }
+ for(let row=0;row<hoodSections.length-1;row++)for(let col=0;col<7;col++){
+  const a=row*8+col,b=a+8;
+  hoodIndices.push(a,a+1,b,a+1,b+1,b);
+ }
+ const hood=new T.BufferGeometry();
+ hood.setAttribute('position',new T.Float32BufferAttribute(hoodVertices,3));
+ hood.setIndex(hoodIndices);
+ hood.computeVertexNormals();
+ mesh(hood,materials.paint,model,'hood');
+ b([.013,.003,.124],[.076,.118,0],materials.black,model,'cowl-vent');
  b([.211,.012,.233],[-.11,.23,0],materials.paint,model,'roof');
  b([.21,.004,.003],[-.11,.224,-.116],materials.edge);b([.21,.004,.003],[-.11,.224,.116],materials.edge);
  glazing([[.06,.112,-.105],[.06,.112,.105],[-.008,.218,.105],[-.008,.218,-.105]],'windshield');
