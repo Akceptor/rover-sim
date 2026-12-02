@@ -23,8 +23,8 @@ export function roadPixels(paved,size=256,base=paved?[103,104,106]:[153,130,96],
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   const tx=x%edge,ty=y%edge,u=tx/edge,v=ty/edge;
   const grain=hash(tx,ty)-.5,patch=noise(u,v,4)-.5,aggregate=noise(u,v,32)-.5;
-  let value=paved?grain*20+patch*22+aggregate*9:grain*18+patch*27+aggregate*18;
-  let green=0;
+  let value=paved?grain*15+patch*25+aggregate*15:grain*15+patch*27+aggregate*18;
+  let green=0,warmth=0;
   switch(surface){
    case 'concrete':{
     const seam=Math.min(u,1-u,Math.abs(v-.5));
@@ -32,12 +32,16 @@ export function roadPixels(paved,size=256,base=paved?[103,104,106]:[153,130,96],
     break;
    }
    case 'gravel':
-    value=grain*24+patch*20+aggregate*55+(aggregate>.23?14:0);break;
+    value=grain*18+patch*24+aggregate*52+(aggregate>.23?14:0);break;
    case 'compacted':
     value=grain*15+patch*23+aggregate*31;break;
    case 'dirt':
-   case 'unpaved':
-    value+=noise(u,v,9)*13-6;break;
+   case 'unpaved':{
+    const dust=noise(u,v,9)-.5;
+    value+=dust*22;
+    warmth=patch*10+dust*8;
+    break;
+   }
    case 'grass':
     green=(noise(u,v,13)-.5)*27;value+=aggregate*18;break;
    case 'mud':
@@ -46,7 +50,9 @@ export function roadPixels(paved,size=256,base=paved?[103,104,106]:[153,130,96],
     value=grain*13+patch*14+Math.sin((u+2*v+patch*.08)*Math.PI*24)*4;break;
   }
   const i=(y*size+x)*4;
-  for(let c=0;c<3;c++)pixels[i+c]=base[c]+value+(c===1?green:0);
+  pixels[i]=base[0]+value+warmth;
+  pixels[i+1]=base[1]+value+green;
+  pixels[i+2]=base[2]+value-warmth;
   pixels[i+3]=255;
  }
  // Bake scattered pebbles into the tile, with fewer and smaller ones on pavement.

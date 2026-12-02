@@ -16,6 +16,24 @@ export function paintGrass(ctx,size,neutral=false){
  ctx.fillStyle=palette[0];
  ctx.fillRect(0,0,256,256);
 
+ // Soft patches stay visible in mipmaps after the individual blades fade out.
+ for(let patch=0;patch<18;patch++){
+  const x=random()*256,y=random()*256,radius=18+random()*30;
+  const tint=patch%2===0?palette[1]:palette[4];
+  const wrapX=x<radius?256:x>256-radius?-256:0;
+  const wrapY=y<radius?256:y>256-radius?-256:0;
+  for(const ox of wrapX?[0,wrapX]:[0]){
+   for(const oy of wrapY?[0,wrapY]:[0]){
+    const px=x+ox,py=y+oy;
+    const gradient=ctx.createRadialGradient(px,py,0,px,py,radius);
+    gradient.addColorStop(0,tint+'38');
+    gradient.addColorStop(1,tint+'00');
+    ctx.fillStyle=gradient;
+    ctx.fillRect(px-radius,py-radius,radius*2,radius*2);
+   }
+  }
+ }
+
  // Use one path per shade. Copies across the edges keep every tuft seamless.
  for(let shade=1;shade<palette.length;shade++){
   ctx.fillStyle=palette[shade];

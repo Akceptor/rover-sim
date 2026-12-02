@@ -73,7 +73,8 @@ function setup(m){
   // Init is resent on reconnect; replace world instead of duplicating objects.
   vehicleEffects?.dispose();
   if(scene.userData.world){const old=scene.userData.world;scene.remove(old);old.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of Array.isArray(o.material)?o.material:[o.material]){if(o.name==='real-terrain')m.map?.dispose();m.dispose();}}});}const world=new T.Group();scene.userData.world=world;scene.add(world);
-  if(m.terrain){addTerrain(world,m.terrain,renderer,graphicsProfile,createLandcoverIndex(m.overlay?.landcover,m.terrain));scene.fog.near=70;scene.fog.far=650;scene.userData.terrain=true;fitFar();}else{scene.fog.near=35;scene.fog.far=95;scene.userData.terrain=false;fitFar();}
+  scene.userData.terrain=!!m.terrain;
+  if(m.terrain)addTerrain(world,m.terrain,renderer,graphicsProfile,createLandcoverIndex(m.overlay?.landcover,m.terrain));
   vehicleEffects=createVehicleEffects(world,{track:c.track,groundHeight:m.terrain?(x,z)=>terrainHeight(m.terrain,x,z):()=>0});
   $('landscape').textContent=m.terrain?`${m.terrain.name} · ${(m.terrain.size-1)*m.terrain.spacing} m`:'100 × 100 m playground';
   addOsmOverlay(world,m.overlay,m.terrain,graphicsProfile);$('osmAttribution').hidden=!hasOsmFeatures(m.overlay);
@@ -132,7 +133,15 @@ bindCopy('copyMissionPlannerCommand','missionPlannerCommand','missionPlannerCopy
 bindCopy('copyVideoUrl','videoUrl','videoUrlCopyStatus','URL');
 bindCopy('copyVideoPipeline','videoPipeline','videoPipelineCopyStatus','Pipeline');
 // Sky dome (r=110) and clouds must stay inside the far plane or they get clipped.
-function fitFar(){const far=Math.max(150,scene.fog.far*1.05);for(const c of [camera,chase])if(c.far!==far){c.far=far;c.updateProjectionMatrix();}scenery.sky.scale.setScalar(Math.min(scene.userData.terrain?10:1,far*.9/110));}
+function fitFar(){
+ const terrain=scene.userData.terrain,visibility=scene.userData.weather?.visibility??650;
+ const fogFar=Math.min(visibility,terrain?graphicsProfile.terrainViewDistance:95);
+ scene.fog.near=Math.min(terrain?70:35,visibility*.15,fogFar*.5);
+ scene.fog.far=fogFar;
+ const far=Math.max(graphicsProfile.resolved==='performance'?100:150,fogFar*1.05);
+ for(const c of [camera,chase])if(c.far!==far){c.far=far;c.updateProjectionMatrix();}
+ scenery.sky.scale.setScalar(Math.min(terrain?10:1,far*.9/110));
+}
 function selectCamera(value){$('camera').value=value;for(const id of ['fpv','chase'])$(id).setAttribute('aria-pressed',String(id===value));$('cameraLabel').textContent=value==='fpv'?'ONBOARD FPV':'CHASE CAMERA';}
 $('fpv').onclick=()=>selectCamera('fpv');$('chase').onclick=()=>selectCamera('chase');$('camera').onchange=()=>selectCamera($('camera').value);
 $('settings').onclick=()=>{release();cameraVideo.checkStatus?.();settingsDialog.showModal();};$('closeSettings').onclick=()=>settingsDialog.close();

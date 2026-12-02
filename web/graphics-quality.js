@@ -10,6 +10,7 @@ export const QUALITY_PRESETS={
   materialMode:'standard',
   useBumpMap:true,
   anisotropyCap:16,
+  terrainViewDistance:Infinity,
  },
  performance:{
   resolved:'performance',
@@ -18,6 +19,7 @@ export const QUALITY_PRESETS={
   materialMode:'lambert',
   useBumpMap:false,
   anisotropyCap:1,
+  terrainViewDistance:180,
  },
 };
 

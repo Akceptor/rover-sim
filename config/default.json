@@ -6,5 +6,6 @@
   "mavlink":{"host":"127.0.0.1","port":14560,"systemId":1,"timeoutMs":3000},
   "steering":{"channel":2,"min":1000,"trim":1500,"max":2000,"reversed":false},
   "throttle":{"channel":4,"min":1000,"trim":1500,"max":2000,"reversed":false},
-  "vehicle":"mn168"
+  "vehicle":"mn168",
+  "videoSize":"640x360"
 }
