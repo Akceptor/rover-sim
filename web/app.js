@@ -11,7 +11,7 @@ import {hasOsmFeatures} from '/osm-features.js';
 import {addTerrain} from '/terrain-view.js';
 import {addWorldObjects} from '/instanced-scenery.js';
 import {createVehicleEffects} from '/vehicle-effects.js';
-import {addOsmOverlay} from '/osm-view.js';
+import {addOsmOverlay,updateRoadsideDetail} from '/osm-view.js';
 import {createLocationMap} from '/location-map.js';
 import {createSavedLocations} from '/saved-locations.js';
 import {createOsmSettings} from '/osm-settings.js';
@@ -210,5 +210,7 @@ function render(){requestAnimationFrame(render);const now=performance.now(),effe
     locationMap?.setPicking(baseLocations.length>0&&!$('locationSelect').disabled,unsafeSelection?'Disarm SITL before choosing a new start.':!baseLocations.length?'Use --choose-location or --mission-planner to pick a start.':mode==='standalone'&&s.running?'Stop physics before loading another location.':$('locationSelect').disabled?'Location selection is held while loading or while SITL is active.':'Click a start, then Load location.');locationMap?.update(s);
     $('terrainLoad').hidden=!s.startTerrain;$('retryTerrain').hidden=['ready','restart','verifying'].includes(s.startTerrain?.status)||(baseLocations.length>0&&s.startTerrain?.status==='selecting');$('retryTerrain').disabled=!online||!s.canRetryTerrain;$('retryTerrain').textContent=s.startTerrain?.status==='loading'?'Loading terrain…':'Retry terrain';
     $('run').textContent=s.running?'Stop physics':'Start physics';$('diagnostics').textContent=`RTF ${ratio.toFixed(2)} · packet age ${s.ageMs??'—'} ms · duplicates ${s.stats.duplicates} · skipped ${s.stats.skipped} · malformed ${s.stats.malformed}`;$('status').textContent=s.running?`${$('camera').value==='fpv'?'ONBOARD FPV':'CHASE'} · ${mode==='sitl'?'SITL actuator authority':'keyboard test mode'}`:'PHYSICS STOPPED · sensor time continues in SITL';
-  }const activeCamera=$('camera').value==='fpv'?camera:chase;weatherView.update(state?.weather,state?.home,activeCamera,lastReceive);fitFar();scenery.sky.position.copy(activeCamera.position);updateWater(scene.userData.world,now,state?.groundContacts,state?.speed??0);if(state?.water?.controlsDisabled)videoLoss.render(renderer,now);else renderer.render(scene,activeCamera);cameraVideo.capture(canvas,performance.now());
+  }const activeCamera=$('camera').value==='fpv'?camera:chase;weatherView.update(state?.weather,state?.home,activeCamera,lastReceive);fitFar();scenery.sky.position.copy(activeCamera.position);updateWater(scene.userData.world,now,state?.groundContacts,state?.speed??0);
+  updateRoadsideDetail(scene.userData.world,activeCamera);
+  if(state?.water?.controlsDisabled)videoLoss.render(renderer,now);else renderer.render(scene,activeCamera);cameraVideo.capture(canvas,performance.now());
 }render();

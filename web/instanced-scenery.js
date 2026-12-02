@@ -35,6 +35,18 @@ function crownGeometry(form,lowDetail){
  return geometry;
 }
 
+function rockGeometry(){
+ const geometry=new T.IcosahedronGeometry(.5,1);
+ const positions=geometry.getAttribute('position');
+ for(let i=0;i<positions.count;i++){
+  const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
+  const bulge=1+.12*Math.sin(13*x+8*y)*Math.cos(11*z-5*y);
+  positions.setXYZ(i,x*bulge,Math.max(-.5,y*bulge),z*bulge);
+ }
+ geometry.computeVertexNormals();
+ return geometry;
+}
+
 /**
  * Batch world objects into InstancedMesh groups.
  * Returns a Group containing all instanced and non-instanced objects.
@@ -89,6 +101,10 @@ export function addWorldObjects(world,objects,profile=null){
    if(!sharedGeometries.has(key))sharedGeometries.set(key,new T.ConeGeometry(o.size[0]/2,o.size[1],16));
    return sharedGeometries.get(key);
   }
+  if(kind==='rock'){
+   if(!sharedGeometries.has(kind))sharedGeometries.set(kind,rockGeometry());
+   return sharedGeometries.get(kind);
+  }
   // box-like: use size as key
   const key=`box:${o.size[0]}:${o.size[1]}:${o.size[2]}`;
   if(!sharedGeometries.has(key))sharedGeometries.set(key,new T.BoxGeometry(...o.size));
@@ -103,7 +119,7 @@ export function addWorldObjects(world,objects,profile=null){
   // All items in a bucket share kind+color; check if they also share geometry.
   const sameSize=items.every(o=>o.size[0]===items[0].size[0]&&o.size[1]===items[0].size[1]&&o.size[2]===items[0].size[2]);
 
-  if((sameSize||kind==='tree')&&items.length>=2){
+  if((sameSize||kind==='tree'||kind==='rock')&&items.length>=2){
    // Instance them all.
    const geom=getGeometry(kind,kind==='tree'?{size:[1,1,1]}:items[0]);
    const mat=new Material(matOpts(color));
@@ -114,9 +130,9 @@ export function addWorldObjects(world,objects,profile=null){
    for(let i=0;i<items.length;i++){
     const o=items[i];
     _pos.fromArray(o.position);
-    euler.set(0,0,o.angle??0);
+    euler.set(0,kind==='rock'?o.position[0]*2.13+o.position[2]*.73:0,kind==='rock'?0:(o.angle??0));
     _quat.setFromEuler(euler);
-    if(kind==='tree')_scale.fromArray(o.size);else _scale.set(1,1,1);
+    if(kind==='tree'||kind==='rock')_scale.fromArray(o.size);else _scale.set(1,1,1);
     _mat.compose(_pos,_quat,_scale);
     mesh.setMatrixAt(i,_mat);
    }
@@ -130,7 +146,10 @@ export function addWorldObjects(world,objects,profile=null){
     const mesh=new T.Mesh(geom,mat);
     mesh.castShadow=true;mesh.receiveShadow=true;
     mesh.position.fromArray(o.position);
-    mesh.rotation.z=o.angle??0;
+    if(kind==='rock'){
+     mesh.scale.fromArray(o.size);
+     mesh.rotation.y=o.position[0]*2.13+o.position[2]*.73;
+    }else mesh.rotation.z=o.angle??0;
     world.add(mesh);
    }
   }

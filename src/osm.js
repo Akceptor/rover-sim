@@ -9,6 +9,8 @@ import {prepareWater} from './water-geometry.js';
 import {barrierGeometry} from './barrier-geometry.js';
 import {processLandcover} from './osm-landcover.js';
 import {processWater} from './osm-water.js';
+import {createRoadIndex} from './road-index.js';
+import {createWaterIndex} from './water.js';
 export {overlayOccupies} from './osm-footprints.js';
 
 export const OSM_SCHEMA=1;
@@ -80,10 +82,49 @@ function drape(poly,t,vertices){
  }
 }
 function roadGeometry(r,t){
- const vertices=[],radius=r.width/2;
- for(let i=1;i<r.points.length;i++){const a=r.points[i-1],b=r.points[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!length)continue;const dx=-(b[1]-a[1])*radius/length,dz=(b[0]-a[0])*radius/length;drape([[a[0]+dx,a[1]+dz],[b[0]+dx,b[1]+dz],[b[0]-dx,b[1]-dz],[a[0]-dx,a[1]-dz]],t,vertices);}
+ const vertices=[],shoulders=[],grass=[],radius=r.width/2,material=roadMaterial(r);
+ const half=(t.size-1)*t.spacing/2;
+ for(let i=1;i<r.points.length;i++){
+  const a=r.points[i-1],b=r.points[i],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+  if(!length)continue;
+  const point=(u,offset)=>[a[0]+dx*u-dz/length*offset,a[1]+dz*u+dx/length*offset];
+  drape([point(0,radius),point(1,radius),point(1,-radius),point(0,-radius)],t,vertices);
+  if(material.paved||material.id==='grass')continue;
+  const steps=Math.ceil(length/2.5);
+  for(const side of [-1,1]){
+   const inner=(radius-.04)*side;
+   const edge=u=>{
+    const [x,z]=point(u,radius*side);
+    const width=.16+.08*Math.sin(x*1.7+z*.8)+.06*Math.sin(z*2.9-x*.5);
+    return point(u,(radius+width)*side);
+   };
+   for(let j=0;j<steps;j++){
+    const from=j/steps,to=(j+1)/steps;
+    drape([point(from,inner),point(to,inner),edge(to),edge(from)],t,shoulders);
+    const [x,z]=edge((from+to)/2);
+    if(Math.abs(x)<half&&Math.abs(z)<half)grass.push(x,sample(t,x,z)+.035,z);
+   }
+  }
+ }
  // Round caps and joins overlap strips; depthWrite=false avoids coplanar road/road fighting.
  for(const p of r.points)drape(Array.from({length:16},(_,i)=>[p[0]+radius*Math.cos(i*Math.PI/8),p[1]+radius*Math.sin(i*Math.PI/8)]),t,vertices);
- return {id:r.id,paved:r.paved,material:roadMaterial(r).id,vertices};
+ return {id:r.id,paved:r.paved,material:material.id,vertices,...(shoulders.length?{shoulders,grass}:{})};
 }
-export function overlayGeometry(o,t){return {buildings:o.buildings.map(b=>buildingGeometry(b,t)),roads:o.roads.map(r=>roadGeometry(r,t)),landcover:o.landcover??[],trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water:prepareWater(o,t)};}
+function mappedGrass(o,t,water){
+ if(!o.landcover?.some(a=>a.kind==='grass'))return [];
+ const surfaceAt=createRoadIndex(o,t),waterAt=createWaterIndex(water,t),points=[];
+ const half=(t.size-1)*t.spacing/2,step=Math.max(1.25,half/256);
+ let seed=3819;
+ const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+ for(let row=-half;row+step<=half;row+=step)for(let col=-half;col+step<=half;col+=step){
+  const x=Math.round((row+(.1+.8*random())*step)*100)/100;
+  const z=Math.round((col+(.1+.8*random())*step)*100)/100;
+  const surface=surfaceAt(x,z);
+  if(surface.id==='grass'&&!surface.road&&!waterAt(x,z))points.push(x,z);
+ }
+ return points;
+}
+export function overlayGeometry(o,t){
+ const water=prepareWater(o,t);
+ return {buildings:o.buildings.map(b=>buildingGeometry(b,t)),roads:o.roads.map(r=>roadGeometry(r,t)),landcover:o.landcover??[],grass:mappedGrass(o,t,water),trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water};
+}

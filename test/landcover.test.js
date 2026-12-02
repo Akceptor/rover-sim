@@ -31,6 +31,19 @@ test('polygon lookup respects holes, open-area priority and patch boundaries',as
  }
 });
 
+test('mapped grass seeds cover meadows and avoid mapped roads and water',()=>{
+ const o=processOsm(landcoverOsm,terrain);
+ o.roads.push({id:'road',points:[[-75,30],[75,30]],width:6,paved:false,surface:'grass'});
+ const at=createRoadIndex(o,terrain),{grass}=overlayGeometry(o,terrain);
+ assert.ok(grass.length>0);
+ assert.deepEqual(grass,overlayGeometry(o,terrain).grass);
+ for(let i=0;i<grass.length;i+=2){
+  const surface=at(grass[i],grass[i+1]);
+  assert.equal(surface.id,'grass');
+  assert.equal(surface.road,undefined);
+ }
+});
+
 test('vegetation is deterministic, capped and clear of roads/buildings/spawn, fields and water',()=>{
  const o=processOsm(landcoverOsm,terrain);
  o.roads.push({id:'road',points:[[-75,0],[75,0]],width:6,paved:true});

@@ -19,7 +19,7 @@ export const QUALITY_PRESETS={
   materialMode:'lambert',
   useBumpMap:false,
   anisotropyCap:1,
-  terrainViewDistance:180,
+  terrainViewDistance:120,
  },
 };
 

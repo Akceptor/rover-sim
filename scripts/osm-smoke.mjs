@@ -19,6 +19,11 @@ for(const [i,surface]of surfaceTypes.entries()){
  const east=-60+i*14,a=1000+i*2,b=a+1;
  surfaceFixture.elements.push({type:'node',id:a,lat:-70/110574.2758,lon:east/111319.4908},{type:'node',id:b,lat:-27/110574.2758,lon:east/111319.4908},{type:'way',id:2000+i,nodes:[a,b],tags:{highway:'service',width:'6',surface}});
 }
+const meadow=[[22,24],[38,24],[38,40],[22,40]];
+for(const [i,[north,east]] of meadow.entries()){
+ surfaceFixture.elements.push({type:'node',id:3000+i,lat:north/110574.2758,lon:east/111319.4908});
+}
+surfaceFixture.elements.push({type:'way',id:3010,nodes:[3000,3001,3002,3003,3000],tags:{landuse:'meadow'}});
 try{
  overpass=http.createServer((req,res)=>{req.resume();res.setHeader('Content-Type','application/json');res.end(JSON.stringify(surfaceFixture));});overpass.listen(0,'127.0.0.1');await once(overpass,'listening');
  const t=live?JSON.parse(await fs.readFile(live)): {...fixture,heights:fixture.heights.map((_,i)=>(Math.floor(i/33)-16)*(i%33-16)*.02)};
@@ -50,15 +55,37 @@ try{
  assert.ok(scenery.sizes.every(size=>size===256),'building textures are compact');
  assert.ok(scenery.crowns.length>=2&&scenery.crowns.length<=3,'trees use a bounded set of crown silhouettes');
  assert.ok(scenery.colors>=3,'trees use multiple foliage colours');
- const geometry=await page.evaluate(async()=>{const {fpvOutput}=await import('/app.js');const roads=[],buildings=[];fpvOutput.scene.traverse(o=>{if(o.name.startsWith('osm-roads:'))roads.push(Array.from(o.geometry.attributes.position.array));if(o.name.startsWith('osm-buildings:'))buildings.push({name:o.name,vertices:o.geometry.attributes.position.count,kind:o.name.split(':')[1]});});return {roads,buildings};});
+ const geometry=await page.evaluate(async()=>{
+  const {fpvOutput}=await import('/app.js'),roads=[],shoulders=[],buildings=[];
+  fpvOutput.scene.traverse(o=>{
+   if(o.name.startsWith('osm-roads:'))roads.push(Array.from(o.geometry.attributes.position.array));
+   if(o.name.startsWith('osm-shoulders:'))shoulders.push(Array.from(o.geometry.attributes.position.array));
+   if(o.name.startsWith('osm-buildings:'))buildings.push({name:o.name,vertices:o.geometry.attributes.position.count,kind:o.name.split(':')[1]});
+  });
+  return {roads,shoulders,buildings};
+ });
  assert.ok(geometry.roads.length&&geometry.buildings.length);for(const kind of ['windows','roof','base'])assert.ok(geometry.buildings.some(b=>b.kind===kind),`${kind} batch`);
  if(!live){
+  assert.ok(geometry.shoulders.length,'unpaved fixture roads have visible shoulder meshes');
+  const detail = await page.evaluate(async()=>{
+   const {fpvOutput}=await import('/app.js'),{updateRoadsideDetail}=await import('/osm-view.js');
+   const world=fpvOutput.scene.userData.world,meshes=world.userData.roadsideDetail;
+   const grass=meshes.find(mesh=>mesh.name.startsWith('osm-grass:')&&mesh.geometry.boundingBox.min.x>=21&&mesh.geometry.boundingBox.min.z>=23);
+   if(!grass)return null;
+   const position=grass.geometry.boundingBox.min.clone();
+   updateRoadsideDetail(world,{position});
+   const near=grass.visible;
+   position.y-=30;
+   updateRoadsideDetail(world,{position});
+   return {near,far:grass.visible};
+  });
+  assert.deepEqual(detail,{near:true,far:false},'meadow grass is visible close up and culled at distance');
   const materials=await page.evaluate(async()=>{const {fpvOutput}=await import('/app.js'),{roadMaterials}=await import('/road-materials.js');const result=[];fpvOutput.scene.traverse(o=>{if(o.name.startsWith('osm-roads:')){const id=o.material.userData.roadSurface;result.push({id,order:o.renderOrder,priority:roadMaterials[id]?.priority,pixel:Array.from(o.material.map.image.getContext('2d').getImageData(64,64,1,1).data)});}});return result;});
   for(const surface of surfaceTypes)assert.ok(materials.some(m=>m.id===surface),`${surface} texture is installed`);
   assert.equal(new Set(materials.map(m=>m.pixel.join(','))).size,surfaceTypes.length,'each mapped material has a distinct palette');
   assert.ok(materials.every(m=>Math.abs(m.order-(1+m.priority/100))<1e-10),'road draw priority agrees with contact lookup');
  }
- for(const vertices of geometry.roads)for(let i=0;i<vertices.length;i+=3){const [x,y,z]=vertices.slice(i,i+3);assert.ok(Math.abs(y-terrainHeight(t,x,z)-.035)<.001,'road follows exact terrain surface');}
+ for(const vertices of [...geometry.roads,...geometry.shoulders])for(let i=0;i<vertices.length;i+=3){const [x,y,z]=vertices.slice(i,i+3);assert.ok(Math.abs(y-terrainHeight(t,x,z)-.035)<.001,'road and shoulder meshes follow the exact terrain surface');}
  await page.screenshot({path:live?'.run/osm-town/fpv.png':'.run/osm-fixture-fpv.png'});
  if(!live){
   await page.locator('#viewport').click();await page.keyboard.down('w');await delay(9500);await page.keyboard.up('w');
