@@ -13,6 +13,8 @@ button:hover{background:#232c39;border-color:#52637b}
 .identity{display:flex;flex-direction:column;flex-shrink:0}
 .identity strong{font-size:1rem;letter-spacing:.12em}
 .identity .muted{font-size:.75rem}
+.cockpit-identity{flex-direction:row;align-items:center;gap:8px}
+.cockpit-identity>div{display:flex;flex-direction:column}
 .connection-state{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:1;justify-content:center}
 .pill{font-size:.8125rem;border:1px solid var(--line);border-radius:99px;padding:4px 10px}
 #mode{color:var(--warn)}

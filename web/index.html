@@ -7,11 +7,15 @@
 <title>Crawler Lab · Rover SITL</title>
 <script>(function(){try{var s=localStorage.getItem('theme');var light=s?s==='light':matchMedia('(prefers-color-scheme: light)').matches;if(light){document.documentElement.dataset.theme='light';document.querySelector('meta[name=theme-color]').content='#eef1f5';}}catch{}})();</script>
 <link rel="stylesheet" href="/leaflet.css">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
-  <div class="identity"><strong>CRAWLER LAB</strong><span class="muted">Rover simulator</span></div>
+  <div class="identity cockpit-identity">
+    <img src="/favicon.svg" width="32" height="32" alt="">
+    <div><strong>CRAWLER LAB</strong><span class="muted">Rover simulator</span></div>
+  </div>
   <div class="connection-state"><span id="mode" class="pill">CONNECTING</span><span id="connection" class="pill" role="status">Backend offline</span><span id="armState" class="pill vehicle-state" role="status" hidden>ARM UNKNOWN</span><span id="flightMode" class="pill vehicle-state" role="status" hidden>MODE UNKNOWN</span></div>
   <button id="themeToggle" type="button" title="Toggle color theme" aria-label="Toggle color theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
   <button id="settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a1.65 1.65 0 0 1 0 2.83 1.65 1.65 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a1.65 1.65 0 0 1-1.65 1.65h-3.4A1.65 1.65 0 0 1 9 21v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a1.65 1.65 0 0 1-2.83 0 1.65 1.65 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a1.65 1.65 0 0 1-1.65-1.65v-3.4A1.65 1.65 0 0 1 3 9h.09A1.65 1.65 0 0 0 4.6 8a1.65 1.65 0 0 0-.33-1.82l-.06-.06a1.65 1.65 0 0 1 0-2.83 1.65 1.65 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a1.65 1.65 0 0 1 1.65-1.65h3.4A1.65 1.65 0 0 1 15 3v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a1.65 1.65 0 0 1 2.83 0 1.65 1.65 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a1.65 1.65 0 0 1 1.65 1.65v3.4A1.65 1.65 0 0 1 21 15h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
