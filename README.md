@@ -2,6 +2,10 @@
 
 A browser-based FPV simulator for an MN168-style RC crawler. ArduRover SITL runs the autopilot and exchanges actuator and sensor data with the Rapier physics backend through ArduPilot's JSON interface. The browser shows onboard FPV and chase views. Use Mission Planner to drive with a joystick or run waypoint missions. For a quick drive, standalone mode uses the keyboard and runs without SITL.
 
+[Watch the Rover Sim demo on YouTube](https://www.youtube.com/watch?v=yRpsH7qQvZc)
+
+[![Rover Sim demo thumbnail](https://i.ytimg.com/vi/yRpsH7qQvZc/hqdefault.jpg)](https://www.youtube.com/watch?v=yRpsH7qQvZc)
+
 ## Install
 
 Install Git and **Node.js 22 or later** with npm. On Windows 11 ARM in Parallels, use the ARM64 Node.js installer. Install Chrome or Edge if you want the launcher's background camera stream.
@@ -197,3 +201,8 @@ Use desktop SITL for routine driving and mission tests. Use the controller bench
 - With the ESC and steering servo disconnected, measure steering and throttle channel assignments, direction, trim, and PWM endpoints if the build supports physical outputs.
 
 Verify the JSON exchange, EKF readiness, and MAVLink telemetry before the first virtual drive. Real GPS reception, vibration, power behavior under motor load, and traction remain field-test items.
+
+## Support development
+
+- [Support development via Monobank](https://send.monobank.ua/jar/7J3SBAYW92)
+- [Join the YouTube channel](https://www.youtube.com/channel/UCAki0WWEoCPVeu3Juz2L3yQ/join)
