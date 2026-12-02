@@ -1,3 +1,5 @@
+import {surfaceTile} from '../src/surface-detail.js';
+
 // Four metres per repeat, shared world coordinates keep adjacent triangles seamless.
 export function roadUV(vertices){
  const uv=[];for(let i=0;i<vertices.length;i+=3)uv.push(vertices[i]/4,vertices[i+2]/4);return uv;
@@ -47,5 +49,26 @@ export function roadPixels(paved,size=256,base=paved?[103,104,106]:[153,130,96],
   for(let c=0;c<3;c++)pixels[i+c]=base[c]+value+(c===1?green:0);
   pixels[i+3]=255;
  }
+ // Bake scattered pebbles into the tile, with fewer and smaller ones on pavement.
+ for(const stone of surfaceTile(paved)){
+  if(!stone)continue;
+  const cx=stone.u*edge,cy=stone.v*edge;
+  const rx=stone.radius*size,ry=rx*.65;
+  for(let y=Math.floor(cy-ry);y<=Math.ceil(cy+ry);y++){
+   for(let x=Math.floor(cx-rx);x<=Math.ceil(cx+rx);x++){
+    const dx=(x-cx)/rx,dy=(y-cy)/ry;
+    const coverage=Math.max(0,1-dx*dx-dy*dy);
+    const px=(x+edge)%edge,py=(y+edge)%edge;
+    const i=(py*size+px)*4;
+    const light=coverage*(14-dy*68);
+    for(let c=0;c<3;c++)pixels[i+c]+=light;
+   }
+  }
+ }
+ for(let p=0;p<edge;p++){
+  const row=p*size*4;
+  pixels.copyWithin(row+edge*4,row,row+4);
+ }
+ pixels.copyWithin(edge*size*4,0,size*4);
  return pixels;
 }

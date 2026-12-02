@@ -8,6 +8,7 @@ import {overlayGeometry} from './osm.js';
 import {applyLiveFields} from './profile-fields.js';
 import {createRoadIndex} from './road-index.js';
 import {roadMaterials} from './road-materials.js';
+import {surfaceDetailAt} from './surface-detail.js';
 import {createWaterIndex,normalizeWaterSettings} from './water.js';
 let init;
 const neutralDrive=()=>({value:0,direction:0});
@@ -20,7 +21,16 @@ export class Physics {
     geometry??=overlay?overlayGeometry(overlay,terrain):null;
     this.waterAt=createWaterIndex(geometry?.water,terrain);this.waterSettings=normalizeWaterSettings(waterSettings);this.waterFailure=null;this.waterEncounter=null;this.waterHazard=null;this.waterEntry=null;
     if(terrain){const {vertices,indices}=terrainMesh(terrain);this.terrainCollider=this.world.createCollider(R.ColliderDesc.trimesh(vertices,indices).setFriction(.9));}
-    for(const o of (terrain?(obstacles?terrainObjects(terrain,overlay,geometry?.water):[]):(obstacles?playground:playground.slice(0,1)))){const [x,y,z]=o.position;const a=o.angle??0;const body=this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x,y,z).setRotation({x:0,y:0,z:Math.sin(a/2),w:Math.cos(a/2)}));const [sx,sy,sz]=o.size;this.world.createCollider((o.kind==='cone'?R.ColliderDesc.cone(sy/2,sx/2):R.ColliderDesc.cuboid(sx/2,sy/2,sz/2)).setFriction(.9),body);}
+    this.detailGround=this.terrainCollider;
+    this.detailHalf=terrain?(terrain.size-1)*terrain.spacing/2:50;
+    for(const o of (terrain?(obstacles?terrainObjects(terrain,overlay,geometry?.water):[]):(obstacles?playground:playground.slice(0,1)))){
+      const [x,y,z]=o.position,a=o.angle??0;
+      const body=this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x,y,z).setRotation({x:0,y:0,z:Math.sin(a/2),w:Math.cos(a/2)}));
+      const [sx,sy,sz]=o.size;
+      const shape=o.kind==='cone'?R.ColliderDesc.cone(sy/2,sx/2):R.ColliderDesc.cuboid(sx/2,sy/2,sz/2);
+      const collider=this.world.createCollider(shape.setFriction(.9),body);
+      if(o===playground[0])this.detailGround=collider;
+    }
     if(overlay)for(const building of (geometry??overlayGeometry(overlay,terrain)).buildings)for(const prism of building.prisms){
       const shape=R.ColliderDesc.convexHull(new Float32Array(prism));
       if(!shape)throw Error(`Invalid building collider: ${building.id}`);
@@ -50,6 +60,7 @@ export class Physics {
         }
         this.wheelGroups.push(group);
       }
+      this.wheelDetails=new Float64Array(this.car.numWheels());
     }else{
       this.trackStates=['left','right'].map((side,i)=>({side,distance:0,rotation:0,speed:0,contacts:[],z:(i?1:-1)*c.track/2}));
     }
@@ -74,6 +85,15 @@ export class Physics {
       return {...roadMaterials.water,offset:Math.max(0,water.surfaceY-at.y)};
     }
     return this.roadAt(at.x,at.z);
+  }
+  contactDetail(at,collider,material){
+    if(collider?.handle!==this.detailGround?.handle||material.id==='water')return 0;
+    // Canvas textures are flipped vertically relative to mesh UVs.
+    if(material.road)return surfaceDetailAt(at.x/4,-at.z/4,material.paved,false);
+    const half=this.detailHalf;
+    return this.terrainCollider
+      ?surfaceDetailAt((at.x+half)/2,-(at.z+half)/2,false,true)
+      :surfaceDetailAt((at.x+half)/4,(at.z+half)/4,false,true);
   }
   checkWaterEntry(){
     const water=this.waterHazard;
@@ -100,6 +120,27 @@ export class Physics {
     this.applyMass();
   }
   spawnHeight(){return (this.c.drivetrain==='tracked'?this.c.trackGeometry.radius:this.c.wheelRadius)+this.c.suspension;}
+  recoverUpright(){
+    const q=this.body.rotation();
+    if(this.waterFailure||rotate(q,{x:0,y:1,z:0}).y>=0)return false;
+    const forward=rotate(q,{x:1,y:0,z:0}),right=rotate(q,{x:0,y:0,z:1});
+    const heading=Math.hypot(forward.x,forward.z)>1e-4?Math.atan2(forward.z,forward.x):Math.atan2(-right.x,right.z);
+    const position=this.body.translation(),clearance=Math.max(this.c.height,this.spawnHeight())+.05;
+    const origin={...position,y:position.y+clearance};
+    const ray=new R.Ray(origin,{x:0,y:-1,z:0});
+    const support=this.world.castRay(ray,clearance*3,true,R.QueryFilterFlags.EXCLUDE_DYNAMIC,undefined,undefined,this.body);
+    const y=support?Math.max(position.y,origin.y-support.timeOfImpact+this.spawnHeight()+.03):position.y;
+    const zero={x:0,y:0,z:0};
+    this.body.setTranslation({...position,y},true);
+    this.body.setRotation({x:0,y:-Math.sin(heading/2),z:0,w:Math.cos(heading/2)},true);
+    this.body.setLinvel(zero,true);this.body.setAngvel(zero,true);
+    this.body.resetForces(true);this.body.resetTorques(true);
+    this.acc=zero;this.sensorVelocity=zero;this.steerAngle=0;
+    this.drives=this.drives.map(neutralDrive);
+    this.inputs={throttle:0,steering:0,left:0,right:0};
+    for(const track of this.trackStates){track.contacts=[];track.speed=0;}
+    return true;
+  }
   reset(){this.waterFailure=null;this.waterEncounter=null;this.waterHazard=null;this.waterEntry=null;this.body.setGravityScale(1,true);for(let i=0;i<this.body.numColliders();i++)this.body.collider(i).setSensor(false);this.body.setTranslation({x:0,y:this.spawnHeight(),z:0},true);this.body.setRotation({x:0,y:0,z:0,w:1},true);this.body.setLinvel({x:0,y:0,z:0},true);this.body.setAngvel({x:0,y:0,z:0},true);this.body.resetForces(true);this.body.resetTorques(true);this.acc={x:0,y:0,z:0};this.sensorVelocity={x:0,y:0,z:0};this.time=0;this.steerAngle=0;this.drives=this.drives.map(neutralDrive);this.inputs={throttle:0,steering:0,left:0,right:0};for(const t of this.trackStates){t.distance=0;t.rotation=0;t.speed=0;t.contacts=[];}}
   step(dt,throttle,steering,tracks){
     if(!Number.isFinite(dt)||dt<=0||dt>.1)throw Error('invalid physics timestep');
@@ -129,9 +170,14 @@ export class Physics {
     const L=c.wheelbase,T=c.track,target=-steering*c.maxSteer,d=this.steerAngle=this.steerAngle+clamp(target-this.steerAngle,-c.steerRate*h,c.steerRate*h);
     const loads=this.wheelGroups.map(group=>group.map(i=>this.car.wheelIsInContact(i)?Math.max(0,this.car.wheelSuspensionForce(i)??0):0));
     const origin=this.body.translation(),reach=Math.hypot(c.length,c.width,c.height)+c.suspension+c.wheelRadius+t.travel;
+    const details=this.wheelDetails;
     const materials=Array.from({length:this.car.numWheels()},(_,i)=>{
       const at=this.car.wheelContactPoint(i);
-      return this.car.wheelIsInContact(i)&&(this.car.wheelSuspensionForce(i)??0)>0&&at&&Math.hypot(at.x-origin.x,at.y-origin.y,at.z-origin.z)<reach?this.contactMaterial(at,this.car.wheelGroundObject(i)):roadMaterials.ground;
+      details[i]=0;
+      if(!this.car.wheelIsInContact(i)||(this.car.wheelSuspensionForce(i)??0)<=0||!at||Math.hypot(at.x-origin.x,at.y-origin.y,at.z-origin.z)>=reach)return roadMaterials.ground;
+      const collider=this.car.wheelGroundObject(i),material=this.contactMaterial(at,collider);
+      details[i]=this.contactDetail(at,collider,material);
+      return material;
     });
     const budget=loads.map((l,g)=>l.reduce((sum,load,j)=>sum+load*t.grip*materials[this.wheelGroups[g][j]].grip,0)),total=drive.value*c.engineForce*taper;
     const wheelForce=[...axleForces(total*c.torqueSplit,[budget[0],budget[1]],c.diff.front),...axleForces(total*(1-c.torqueSplit),[budget[2],budget[3]],c.diff.rear)];
@@ -162,7 +208,14 @@ export class Physics {
     }
     // Rolling loss acts through contacts, never as an airborne body drag force.
     const contacts=Array.from({length:this.car.numWheels()},(_,i)=>i).filter(i=>this.car.wheelIsInContact(i));
-    if(contacts.length)for(const i of contacts){const resistance=Math.min(c.rollingResistance*materials[i].rolling,Math.abs(speed)*c.mass/h)/contacts.length,at=this.car.wheelContactPoint(i);if(at)this.body.addForceAtPoint(scale(f,-Math.sign(speed)*resistance),at,true);}
+    for(const i of contacts){
+      const at=this.car.wheelContactPoint(i),material=materials[i],detail=details[i];
+      if(!at)continue;
+      const resistance=Math.min(c.rollingResistance*material.rolling*detailRolling(detail,material),Math.abs(speed)*c.mass/h)/contacts.length;
+      const force=scale(f,-Math.sign(speed)*resistance);
+      if(detail>0)force.y+=detailLift(detail,material,speed,this.car.wheelSuspensionForce(i)??0);
+      this.body.addForceAtPoint(force,at,true);
+    }
     this.car.updateVehicle(h,R.QueryFilterFlags.EXCLUDE_DYNAMIC);
   }
   stepTracks(h,inputs){
@@ -183,17 +236,18 @@ export class Physics {
         const damping=dot(velocity,normal)<0?t.compression:t.relaxation;
         const load=clamp((t.stiffness*compression-damping*dot(velocity,normal))*c.mass/N,0,t.maxForce);
         const material=load>0?this.contactMaterial(at,hit.collider):roadMaterials.ground;
+        const detail=load>0?this.contactDetail(at,hit.collider,material):0;
         const tangent=normalize(add(forward,scale(normal,-dot(forward,normal)))),lateral=cross(tangent,normal);
         const longitudinalSpeed=dot(velocity,tangent),lateralSpeed=dot(velocity,lateral);
         const engine=drive.value*c.engineForce/(2*g.samples)*Math.max(0,1-Math.max(0,longitudinalSpeed*Math.sign(drive.value))/c.maxSpeed);
         // Legacy brakeImpulse is an impulse at the original 5 ms substep.
         // Convert to force so actuator packet rate cannot change deceleration.
-        const passive=Math.min(c.rollingResistance*material.rolling/N+c.brakeImpulse*drive.brake/(N*.005),Math.abs(longitudinalSpeed)*c.mass/(N*h));
+        const passive=Math.min(c.rollingResistance*material.rolling*detailRolling(detail,material)/N+c.brakeImpulse*drive.brake/(N*.005),Math.abs(longitudinalSpeed)*c.mass/(N*h));
         let longitudinal=engine-Math.sign(longitudinalSpeed)*passive;
         let sideways=-lateralSpeed*Math.min(c.mass*g.lateralResistance/N,c.mass/(N*h));
         const available=load*t.grip*material.grip,magnitude=Math.hypot(longitudinal,sideways),ratio=magnitude>available?available/(magnitude||1):1;
         longitudinal*=ratio;sideways*=ratio;
-        this.body.addForceAtPoint(add(scale(normal,load),add(scale(tangent,longitudinal),scale(lateral,sideways))),at,true);
+        this.body.addForceAtPoint(add(scale(normal,load+detailLift(detail,material,longitudinalSpeed,load)),add(scale(tangent,longitudinal),scale(lateral,sideways))),at,true);
         track.contacts.push({x,y:-hit.timeOfImpact,z:track.z,contact:true,normalForce:load,longitudinalForce:longitudinal,lateralForce:sideways,ground:this.terrainCollider?.handle===hit.collider.handle,position:at,surface:material.id,roadOffset:material.offset??(material.road?.035:0)});
         measuredSpeed+=longitudinalSpeed;hits++;
       }
@@ -217,6 +271,12 @@ export class Physics {
 }
 
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
+const detailRolling=(amount,material)=>1+amount*(material.paved?.08:.4);
+// The patch adds drag, with a shorter lift over the pebble at its centre.
+const detailLift=(amount,material,speed,load)=>{
+  const bump=material.road?amount:Math.max(0,amount-.45)/.55;
+  return bump*Math.min(1,Math.abs(speed)*1.5)*load*(material.paved?.045:.18);
+};
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
 const scale=(a,n)=>({x:a.x*n,y:a.y*n,z:a.z*n});
 const add=(a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z});

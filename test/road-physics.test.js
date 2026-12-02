@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import R from '@dimforge/rapier3d-compat';
 import {Physics} from '../src/physics.js';
 import {resolveVehicle} from '../src/vehicles.js';
+import {surfaceTile} from '../src/surface-detail.js';
 import {terrain} from './fixtures/osm.js';
 
 const overlay=surface=>({version:1,buildings:[],roads:[{id:'road',surface,paved:surface==='asphalt',width:20,points:[[-70,0],[70,0]]}]});
@@ -23,6 +24,31 @@ test('mapped sand increases coasting loss for both drivetrains',async()=>{
   const coast=surface=>drive(profile,surface,{brakeImpulse:0,rollingResistance:2},p=>{p.body.setLinvel({x:1,y:0,z:0},true);return step(p,40).speed;});
   const asphalt=await coast('asphalt'),sand=await coast('sand');
   assert.ok(sand<asphalt-.02,`${profile}: asphalt ${asphalt}, sand ${sand}`);
+ }
+});
+test('a rendered gravel pebble adds rolling loss and lifts the chassis at moving contacts',async()=>{
+ const stone=surfaceTile(false)[18],x=stone.u*4,z=-stone.v*4;
+ for(const profile of ['mn168','tracked-crawler']){
+  const c=resolveVehicle({profile,rollingResistance:2,brakeImpulse:0});
+  const front=c.drivetrain==='tracked'?c.trackGeometry.length/2-c.trackGeometry.radius:c.wheelbase/2;
+  const cross=async enabled=>{
+   const p=await Physics.create(c,false,terrain,overlay('gravel'));
+   try{
+    if(!enabled)p.contactDetail=()=>0;
+    p.body.setTranslation({x:x-front-.14,y:p.spawnHeight(),z:z+c.track/2},true);
+    step(p,400);
+    p.body.setLinvel({x:1,y:0,z:0},true);
+    let height=-Infinity;
+    for(let i=0;i<60;i++){
+     p.step(.005,0,0);
+     height=Math.max(height,p.body.translation().y);
+    }
+    return {height,speed:p.state().speed};
+   }finally{p.free();}
+  };
+  const smooth=await cross(false),rough=await cross(true);
+  assert.ok(rough.height>smooth.height+.0001,`${profile}: ${JSON.stringify({smooth,rough})}`);
+  assert.ok(rough.speed<smooth.speed-.0001,`${profile}: ${JSON.stringify({smooth,rough})}`);
  }
 });
 test('terrain contact telemetry reports material per side and excludes roof/air contacts',async()=>{
