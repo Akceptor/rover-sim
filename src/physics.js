@@ -25,10 +25,11 @@ export class Physics {
     this.sidewalkHandles=new Set();
     this.detailHalf=terrain?(terrain.size-1)*terrain.spacing/2:50;
     for(const o of (terrain?(obstacles?terrainObjects(terrain,overlay,geometry?.water):[]):(obstacles?playground:playground.slice(0,1)))){
-      const [x,y,z]=o.position,a=o.angle??0;
-      const body=this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x,y,z).setRotation({x:0,y:0,z:Math.sin(a/2),w:Math.cos(a/2)}));
+      const [x,y,z]=o.position,bale=o.kind==='hay-bale',a=bale?Math.PI/2:o.angle??0;
+      const s=Math.sin(a/2),c=Math.cos(a/2),yaw=(o.yaw??0)/2,syaw=Math.sin(yaw),cyaw=Math.cos(yaw);
+      const body=this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x,y,z).setRotation({x:syaw*s,y:syaw*c,z:cyaw*s,w:cyaw*c}));
       const [sx,sy,sz]=o.size;
-      const shape=o.kind==='cone'?R.ColliderDesc.cone(sy/2,sx/2):R.ColliderDesc.cuboid(sx/2,sy/2,sz/2);
+      const shape=bale?R.ColliderDesc.cylinder(sx/2,sy/2):o.kind==='cone'?R.ColliderDesc.cone(sy/2,sx/2):R.ColliderDesc.cuboid(sx/2,sy/2,sz/2);
       const collider=this.world.createCollider(shape.setFriction(.9),body);
       if(o===playground[0])this.detailGround=collider;
     }

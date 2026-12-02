@@ -6,17 +6,32 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import dgram from 'node:dgram';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {WebSocket} from 'ws';
 
 const root=new URL('..',import.meta.url);
 async function freePort(){const server=net.createServer();server.listen(0,'127.0.0.1');await once(server,'listening');const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;}
+async function freeUdpPorts(){
+ const sockets=[];
+ try{
+  for(let i=0;i<2;i++){
+   const socket=dgram.createSocket('udp4');
+   sockets.push(socket);
+   socket.bind(0,'127.0.0.1');
+   await once(socket,'listening');
+  }
+  return sockets.map(socket=>socket.address().port);
+ }finally{
+  await Promise.all(sockets.map(socket=>new Promise(resolve=>socket.close(resolve))));
+ }
+}
 async function start(t,{args=[],openBrowser,openerError,mission=false}={}){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'standalone-launcher-'));
  const config=JSON.parse(await fs.readFile(new URL('../config/default.json',import.meta.url)));
  Object.assign(config,{osm:false,httpPort:await freePort(),terrainCacheDir:path.join(dir,'terrain'),savedLocationsDir:path.join(dir,'saved')});
- if(mission){config.udpPort=await freePort();config.mavlink.port=await freePort();}
+ if(mission){[config.udpPort,config.mavlink.port]=await freeUdpPorts();}
  else config.mavlink=null;
  const file=path.join(dir,'backend.json'),settings=path.join(dir,'launcher.json'),marker=path.join(dir,'spawns.jsonl'),preload=path.join(dir,'opener.cjs');
  await fs.writeFile(file,JSON.stringify(config));await fs.writeFile(settings,JSON.stringify({backendConfig:file,...(openBrowser===undefined?{}:{openBrowser})}));

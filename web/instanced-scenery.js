@@ -47,6 +47,21 @@ function rockGeometry(){
  return geometry;
 }
 
+function baleGeometry(){
+ const geometry=new T.CylinderGeometry(.5,.5,1,14,7);
+ const positions=geometry.getAttribute('position'),normals=geometry.getAttribute('normal'),colors=[];
+ for(let i=0;i<positions.count;i++){
+  const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
+  const end=Math.abs(normals.getY(i))>.5;
+  const straw=Math.sin(Math.atan2(z,x)*8+y*34)*.065;
+  const twine=!end&&Math.abs(Math.abs(y)-.215)<.018;
+  const shade=twine?.57:.83+straw+(end?.1:0);
+  colors.push(shade,shade,shade*.88);
+ }
+ geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ return geometry.rotateZ(Math.PI/2);
+}
+
 /**
  * Batch world objects into InstancedMesh groups.
  * Returns a Group containing all instanced and non-instanced objects.
@@ -105,6 +120,10 @@ export function addWorldObjects(world,objects,profile=null){
    if(!sharedGeometries.has(kind))sharedGeometries.set(kind,rockGeometry());
    return sharedGeometries.get(kind);
   }
+  if(kind==='hay-bale'){
+   if(!sharedGeometries.has(kind))sharedGeometries.set(kind,baleGeometry());
+   return sharedGeometries.get(kind);
+  }
   // box-like: use size as key
   const key=`box:${o.size[0]}:${o.size[1]}:${o.size[2]}`;
   if(!sharedGeometries.has(key))sharedGeometries.set(key,new T.BoxGeometry(...o.size));
@@ -119,10 +138,10 @@ export function addWorldObjects(world,objects,profile=null){
   // All items in a bucket share kind+color; check if they also share geometry.
   const sameSize=items.every(o=>o.size[0]===items[0].size[0]&&o.size[1]===items[0].size[1]&&o.size[2]===items[0].size[2]);
 
-  if((sameSize||kind==='tree'||kind==='rock')&&items.length>=2){
+  if(kind==='hay-bale'||((sameSize||kind==='tree'||kind==='rock')&&items.length>=2)){
    // Instance them all.
    const geom=getGeometry(kind,kind==='tree'?{size:[1,1,1]}:items[0]);
-   const mat=new Material(matOpts(color));
+   const mat=new Material(matOpts(color,{vertexColors:kind==='hay-bale'}));
    const mesh=new T.InstancedMesh(geom,mat,items.length);
    mesh.name=`instanced-${kind}`;
    mesh.castShadow=true;mesh.receiveShadow=true;
@@ -130,9 +149,9 @@ export function addWorldObjects(world,objects,profile=null){
    for(let i=0;i<items.length;i++){
     const o=items[i];
     _pos.fromArray(o.position);
-    euler.set(0,kind==='rock'?o.position[0]*2.13+o.position[2]*.73:0,kind==='rock'?0:(o.angle??0));
+    euler.set(0,kind==='rock'?o.position[0]*2.13+o.position[2]*.73:o.yaw??0,kind==='rock'?0:(o.angle??0));
     _quat.setFromEuler(euler);
-    if(kind==='tree'||kind==='rock')_scale.fromArray(o.size);else _scale.set(1,1,1);
+    if(kind==='tree'||kind==='rock'||kind==='hay-bale')_scale.fromArray(o.size);else _scale.set(1,1,1);
     _mat.compose(_pos,_quat,_scale);
     mesh.setMatrixAt(i,_mat);
    }

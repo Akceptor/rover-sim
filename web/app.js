@@ -206,7 +206,12 @@ function render(){requestAnimationFrame(render);const now=performance.now(),effe
     $('armState').dataset.state=autopilot?autopilot.armed?'armed':'disarmed':'unknown';$('flightMode').dataset.state=autopilot?.flightMode?'known':'unknown';
     if(s.wallTime!==previousWall){ratio=(s.simTime-previousTime)/(s.wallTime-previousWall);previousTime=s.simTime;previousWall=s.wallTime;}
     const terrainMessage=s.startTerrain?.message??'';if($('startTerrainStatus').textContent!==terrainMessage)$('startTerrainStatus').textContent=terrainMessage;$('run').disabled=!!s.vehicleStatus&&s.vehicleStatus.status!=='ready'||!!s.startTerrain&&s.startTerrain.status!=='ready'||s.osm?.status==='loading'&&s.osm.hold;
-    const osmMessage=s.osm?.message??'';if($('osmStatus').textContent!==osmMessage)$('osmStatus').textContent=osmMessage;$('retryOsm').hidden=s.osm?.status!=='error';$('retryOsm').disabled=!online||s.startTerrain?.status==='loading';if($('osmLoad'))$('osmLoad').hidden=!osmMessage&&s.osm?.status!=='error';
+    const osmMessage=s.osm?.message??'';if($('osmStatus').textContent!==osmMessage)$('osmStatus').textContent=osmMessage;
+    const retry=$('retryOsm'),retryLabel=s.osm?.streetDetailsMissing?'Refresh OSM':'Retry OSM';
+    retry.hidden=s.osm?.status!=='error'&&!s.osm?.streetDetailsMissing;
+    retry.disabled=!online||s.startTerrain?.status==='loading';
+    if(retry.lastChild.textContent!==retryLabel)retry.lastChild.textContent=retryLabel;
+    if($('osmLoad'))$('osmLoad').hidden=!osmMessage&&s.osm?.status!=='error';
     const externalPicker=locationMode==='mission-planner',unsafeSelection=externalPicker&&(s.connected||s.autopilot?.connected)&&s.autopilot?.armed!==false;
     const vehicleStatus=s.vehicleStatus??{status:'ready',message:''};$('vehicleStatus').textContent=vehicleStatus.message??'';$('vehicleStatus').dataset.state=vehicleStatus.status;const vehicleUnsafe=mode==='sitl'&&(s.connected||s.autopilot?.connected)&&s.autopilot?.armed!==false;$('vehicleSelect').disabled=!online||vehicleUnsafe||vehicleStatus.status==='loading';$('loadVehicle').disabled=$('vehicleSelect').disabled||!$('vehicleSelect').value;
     $('locationSelect').disabled=!baseLocations.length||!online||s.startTerrain?.status==='loading'||(!externalPicker&&mode==='sitl'&&s.startTerrain?.status==='ready')||(mode==='standalone'&&s.running)||unsafeSelection;$('loadLocation').disabled=$('locationSelect').disabled||!$('locationSelect').value;
@@ -214,6 +219,6 @@ function render(){requestAnimationFrame(render);const now=performance.now(),effe
     $('terrainLoad').hidden=!s.startTerrain;$('retryTerrain').hidden=['ready','restart','verifying'].includes(s.startTerrain?.status)||(baseLocations.length>0&&s.startTerrain?.status==='selecting');$('retryTerrain').disabled=!online||!s.canRetryTerrain;$('retryTerrain').textContent=s.startTerrain?.status==='loading'?'Loading terrain…':'Retry terrain';
     $('run').textContent=s.running?'Stop physics':'Start physics';$('diagnostics').textContent=`RTF ${ratio.toFixed(2)} · packet age ${s.ageMs??'—'} ms · duplicates ${s.stats.duplicates} · skipped ${s.stats.skipped} · malformed ${s.stats.malformed}`;$('status').textContent=s.running?`${$('camera').value==='fpv'?'ONBOARD FPV':'CHASE'} · ${mode==='sitl'?'SITL actuator authority':'keyboard test mode'}`:'PHYSICS STOPPED · sensor time continues in SITL';
   }const activeCamera=$('camera').value==='fpv'?camera:chase;weatherView.update(state?.weather,state?.home,activeCamera,lastReceive);fitFar();scenery.sky.position.copy(activeCamera.position);updateWater(scene.userData.world,now,state?.groundContacts,state?.speed??0);
-  updateRoadsideDetail(scene.userData.world,activeCamera);
+  updateRoadsideDetail(scene.userData.world,activeCamera,scene.userData.weather?.daylight);
   if(state?.water?.controlsDisabled)videoLoss.render(renderer,now);else renderer.render(scene,activeCamera);cameraVideo.capture(canvas,performance.now());
 }render();

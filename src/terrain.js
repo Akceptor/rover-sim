@@ -3,6 +3,7 @@ import {createWaterIndex} from './water.js';
 import {mappedVegetation} from './vegetation.js';
 import {overlayOccupies} from './osm-footprints.js';
 import {terrainHeight} from './terrain-grid.js';
+import {fieldBales} from './field-scenery.js';
 export {validateTerrain,terrainMesh,terrainHeight,terrainApproximationWarning} from './terrain-grid.js';
 export function terrainObjects(t,overlay=null,water=null){
  water??=overlay?prepareWater(overlay,t):null;const waterAt=createWaterIndex(water,t);
@@ -24,5 +25,5 @@ export function terrainObjects(t,overlay=null,water=null){
   else out.push({kind:'tree',size:[.22,height,.22],position:[x,y+height/2,z],color:0x655039});
  }
  const cleared=overlay?out.filter(o=>!['tree','rock'].includes(o.kind)||!overlayOccupies(overlay,o.position[0],o.position[2],o.kind==='tree'?o.size[1]*.32:Math.max(...o.size))):out;
- return mappedVegetation(t,overlay,cleared,(x,z)=>terrainHeight(t,x,z),waterAt);
+ return [...mappedVegetation(t,overlay,cleared,(x,z)=>terrainHeight(t,x,z),waterAt),...fieldBales(t,overlay,waterAt)];
 }

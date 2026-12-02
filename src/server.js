@@ -214,7 +214,7 @@ wss.on('error',e=>{log('websocket-error',{message:e.message});process.exitCode=1
 server.on('error',e=>{log('http-error',{message:e.message});process.exitCode=1;shutdown();});
 server.listen(config.httpPort,config.httpHost,()=>{log('ready',{url:`http://${config.httpHost}:${config.httpPort}`,mode});if(environment.terrain&&osmStatus.status==='loading')void loadInitialOverlay();});
 let shuttingDown=false;
-function initialState(){return {type:'init',environmentPreferences,osmSettings:osmSettingsSnapshot(),mode,config,favorites,worldRevision,vehicles:choices,selectedVehicle,vehicleRevision,vehicleStatus,missionPlannerCommand:plannerCommand,locations:externalStart?[...locationPresets,{id:'custom',name:'Custom · Mission Planner',description:'Fetch terrain at Mission Planner’s selected start'},{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:locationPicker?[...locationPresets,{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:[],selectedLocation,mapSelection:selectedMapLocation,map:worldMap,locationMode:externalStart?'mission-planner':locationPicker?'launcher':null,world:environment.world,terrain:environment.terrain,overlay:overlayMesh?{buildings:overlayMesh.buildings.map(({prisms,...b})=>b),roads:overlayMesh.roads,landcover:overlayMesh.landcover,grass:overlayMesh.grass,trees:overlayMesh.trees,barriers:overlayMesh.barriers,barrierFeatures:overlay?.barriers??[],water:{...overlayMesh.water,legacyMapping:overlay?.water===undefined&&!!overlay?.landcover?.some(a=>a.kind==='water')},waterFeatureCount:overlay?.water?.length??0,waterSettings:physics.waterSettings}:null};}
+function initialState(){return {type:'init',environmentPreferences,osmSettings:osmSettingsSnapshot(),mode,config,favorites,worldRevision,vehicles:choices,selectedVehicle,vehicleRevision,vehicleStatus,missionPlannerCommand:plannerCommand,locations:externalStart?[...locationPresets,{id:'custom',name:'Custom · Mission Planner',description:'Fetch terrain at Mission Planner’s selected start'},{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:locationPicker?[...locationPresets,{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:[],selectedLocation,mapSelection:selectedMapLocation,map:worldMap,locationMode:externalStart?'mission-planner':locationPicker?'launcher':null,world:environment.world,terrain:environment.terrain,overlay:overlayMesh?{buildings:overlayMesh.buildings.map(({prisms,...b})=>b),roads:overlayMesh.roads,streets:overlayMesh.streets,landcover:overlayMesh.landcover,grass:overlayMesh.grass,trees:overlayMesh.trees,barriers:overlayMesh.barriers,barrierFeatures:overlay?.barriers??[],water:{...overlayMesh.water,legacyMapping:overlay?.water===undefined&&!!overlay?.landcover?.some(a=>a.kind==='water')},waterFeatureCount:overlay?.water?.length??0,waterSettings:physics.waterSettings}:null};}
 async function selectVehicle(id){
  const transition=++vehicleTransition,revision=++worldRevision;
  running=false;session.running=false;keyboard={steering:0,throttle:0,time:0,owner:null};
@@ -448,15 +448,15 @@ async function saveOsmSettings(ws,message){
  finally{if(ownsSave)osmSettingsSaving=false;}
  if(message.retry===true)void retryOsm();
 }
-async function prepareOverlay(terrain,worldLoad=false){
+async function prepareOverlay(terrain,worldLoad=false,refreshStreetDetails=false){
  if(config.osm===false)return {overlay:null,mesh:null,status:{status:'disabled'}};
  osmStatus={status:'loading',hold:worldLoad||!worldStarted,message:!worldLoad&&worldStarted?'Downloading OpenStreetMap · applies on next world load':'Loading OpenStreetMap roads and buildings · physics held'};
- const result=await loadOsmOverlay(terrain,{...config.osm,endpoint:osmEndpointFor(terrain).endpoint,timeoutMs:osmPreferences.timeoutMs,signal:terrainAbort.signal});
+ const result=await loadOsmOverlay(terrain,{...config.osm,endpoint:osmEndpointFor(terrain).endpoint,timeoutMs:osmPreferences.timeoutMs,signal:terrainAbort.signal,refreshStreetDetails});
  return prepareOverlayResult(terrain,result);
 }
 function prepareOverlayResult(terrain,result){
  if(result.overlay){
-  try{const mesh=overlayGeometry(result.overlay,terrain),spawnWarning=barrierSpawnWarning(mesh.barriers,config.vehicle);return {overlay:result.overlay,mesh,status:{status:result.status,cached:result.cached,spawnWarning,message:result.status==='empty'?'No supported OpenStreetMap features in this patch':`OpenStreetMap · ${result.overlay.buildings.length} buildings · ${result.overlay.roads.length} roads${result.overlay.landcover?.length||result.overlay.trees?.length?` · ${result.overlay.landcover?.length??0} land-cover areas · ${result.overlay.trees?.length??0} mapped trees`:""}${result.overlay.barriers?.length?` · ${result.overlay.barriers.length} barriers`:''}${mesh.water?.features.length?` · ${mesh.water.features.length} water features`:''}${mesh.water?.omitted?` · ${mesh.water.omitted} water features omitted`:''}${mesh.water?.mismatched?` · Water/terrain mismatch (${mesh.water.mismatched})`:''}${result.cached?' · cached offline data':''}${spawnWarning?` · Warning: ${spawnWarning}`:''}`}};}
+  try{const mesh=overlayGeometry(result.overlay,terrain),spawnWarning=barrierSpawnWarning(mesh.barriers,config.vehicle);return {overlay:result.overlay,mesh,status:{status:result.status,cached:result.cached,streetDetailsMissing:result.cached&&result.overlay.streets===undefined,spawnWarning,message:result.status==='empty'?'No supported OpenStreetMap features in this patch':`OpenStreetMap · ${result.overlay.buildings.length} buildings · ${result.overlay.roads.length} roads${result.overlay.landcover?.length||result.overlay.trees?.length?` · ${result.overlay.landcover?.length??0} land-cover areas · ${result.overlay.trees?.length??0} mapped trees`:""}${result.overlay.barriers?.length?` · ${result.overlay.barriers.length} barriers`:''}${mesh.water?.features.length?` · ${mesh.water.features.length} water features`:''}${mesh.water?.omitted?` · ${mesh.water.omitted} water features omitted`:''}${mesh.water?.mismatched?` · Water/terrain mismatch (${mesh.water.mismatched})`:''}${result.cached?' · cached offline data':''}${spawnWarning?` · Warning: ${spawnWarning}`:''}`}};}
   catch(error){return {overlay:null,mesh:null,status:{status:'error',message:`OSM geometry failed: ${error.message}. Terrain remains usable · Retry OSM.`}};}
  }
  return {overlay:null,mesh:null,status:{status:'error',message:`OSM unavailable: ${result.message}. Terrain remains usable · Retry OSM.`}};
@@ -478,7 +478,7 @@ async function retryOsm(){
  if(vehicleStatus.status!=='ready'||!environment.terrain||config.osm===false||osmSettingsSaving||osmStatus.status==='loading'||startTerrain?.status==='loading')return;
  const revision=worldRevision,terrain=environment.terrain;
  try{
-  const prepared=await prepareOverlay(terrain);
+  const prepared=await prepareOverlay(terrain,false,true);
   if(shuttingDown||revision!==worldRevision)return;
   if(!prepared.overlay){osmStatus=prepared.status;return;}
   // Stopping or resetting after driving is not a safe world load. Never insert an obstacle into an existing drive.

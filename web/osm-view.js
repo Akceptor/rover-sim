@@ -10,15 +10,78 @@ import {roadMaterials} from '/road-materials.js';
 const CELL=500;
 const DETAIL_CELL=10;
 const DETAIL_DISTANCE=20;
-export function updateRoadsideDetail(world,camera){
+const STREET_CELL=32;
+const STREET_DISTANCE=80;
+export function updateRoadsideDetail(world,camera,daylight=1){
  for(const mesh of world?.userData.roadsideDetail??[]){
   mesh.visible=!world.userData.snowCovered&&mesh.geometry.boundingBox.distanceToPoint(camera.position)<DETAIL_DISTANCE;
  }
+ const streets=world?.userData.streetScenery;
+ if(!streets)return;
+ if(streets.glass)streets.glass.emissiveIntensity=1.6*(1-T.MathUtils.smoothstep(daylight,.12,.43));
+ for(const {group,bounds} of streets.cells){
+  group.visible=bounds.distanceToPoint(camera.position)<STREET_DISTANCE;
+  for(const object of group.children)if(object.name==='osm-crosswalks')object.visible=!world.userData.snowCovered;
+ }
+}
+
+function addStreetScenery(world,streets){
+ if(!streets?.crossings.length&&!streets?.lamps.length)return;
+ const cells=new Map();
+ function bucket(x,z){
+  const key=`${Math.floor(x/STREET_CELL)},${Math.floor(z/STREET_CELL)}`;
+  if(!cells.has(key))cells.set(key,{paint:[],lamps:[]});
+  return cells.get(key);
+ }
+ for(const vertices of streets.crossings){
+  const paint=bucket(vertices[0],vertices[2]).paint;
+  for(const value of vertices)paint.push(value);
+ }
+ for(const p of streets.lamps)bucket(p[0],p[2]).lamps.push(p);
+
+ const paintMaterial=new T.MeshLambertMaterial({color:0xe9e5d7,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+ const poleMaterial=new T.MeshLambertMaterial({color:0x565c60});
+ const glass=new T.MeshLambertMaterial({color:0xc2b7a0,emissive:0xffbb60,emissiveIntensity:0});
+ const pole=new T.LatheGeometry([
+  [0,-.08],[.16,-.08],[.16,.19],[.078,.23],[.048,4.55],
+  [.25,4.57],[.34,4.72],[.27,4.8],[0,4.8],
+ ].map(([x,y])=>new T.Vector2(x,y)),8);
+ const bulb=new T.CylinderGeometry(.235,.13,.115,8).translate(0,4.56,0);
+ const matrix=new T.Matrix4(),renderCells=[];
+ for(const {paint,lamps} of cells.values()){
+  const group=new T.Group();
+  group.name='osm-street-cell';
+  if(paint.length){
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(paint,3));
+   geometry.computeVertexNormals();
+   const mesh=new T.Mesh(geometry,paintMaterial);
+   mesh.name='osm-crosswalks';
+   mesh.receiveShadow=true;
+   group.add(mesh);
+  }
+  if(lamps.length){
+   const poles=new T.InstancedMesh(pole,poleMaterial,lamps.length);
+   const bulbs=new T.InstancedMesh(bulb,glass,lamps.length);
+   poles.name='osm-lamp-poles';
+   bulbs.name='osm-lamp-glass';
+   for(const [i,p] of lamps.entries()){
+    matrix.makeTranslation(...p);
+    poles.setMatrixAt(i,matrix);
+    bulbs.setMatrixAt(i,matrix);
+   }
+   group.add(poles,bulbs);
+  }
+  renderCells.push({group,bounds:new T.Box3().setFromObject(group)});
+  world.add(group);
+ }
+ world.userData.streetScenery={cells:renderCells,glass};
 }
 export function addOsmOverlay(world,overlay,terrain,profile=null){
  if(!overlay)return;
  addBarrierOverlay(world,overlay.barriers,profile);
  addWaterOverlay(world,overlay.water,profile);
+ addStreetScenery(world,overlay.streets);
  const lambert=profile?.materialMode==='lambert',Material=lambert?T.MeshLambertMaterial:T.MeshStandardMaterial,useBump=profile?.useBumpMap??true;
  const batches=new Map();
  function batch(key,x,z,make,cell=CELL){const k=`${key}|${Math.floor(x/cell)},${Math.floor(z/cell)}`;let b=batches.get(k);if(!b){b={key,make,positions:[],uv:[]};batches.set(k,b);}return b;}

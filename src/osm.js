@@ -13,6 +13,7 @@ import {createRoadIndex} from './road-index.js';
 import {createWaterIndex} from './water.js';
 import {createLandcoverIndex} from './landcover.js';
 import {addUtility,buildingDetails,utilityGeometry} from './urban-details.js';
+import {processStreetNodes,streetGeometry} from './osm-streets.js';
 export {overlayOccupies} from './osm-footprints.js';
 
 export const OSM_SCHEMA=1;
@@ -52,7 +53,7 @@ export function processOsm(data,t,{defaultHeight=6}={}){
   let points=[];const flush=()=>{if(points.length>=2){const road={id:`way/${w.id}/${roads.length}`,highway:tags.highway,points,width:metres(tags.width)??roadWidths[tags.highway],paved:materialTags.surface?!unpaved.has(materialTags.surface):!['track','path','footway'].includes(tags.highway),...materialTags};if(materialTags.surface||materialTags.tracktype)road.paved=roadMaterial(road).paved;roads.push(road);}points=[];};
   for(const id of w.nodes??[]){const p=nodes.get(id);if(!p){flush();continue;}if(!points.length||Math.hypot(p[0]-points.at(-1)[0],p[1]-points.at(-1)[1])>.001)points.push(p);}flush();
  }
- return {version:OSM_SCHEMA,key:overlayKey(t,OSM_SCHEMA,defaultHeight),buildings,roads,water:processWater(data,t,nodes,ways,ring),...processLandcover(data,t,nodes,ways,ring),barriers:processBarriers(data,t,nodes,ways)};
+ return {version:OSM_SCHEMA,key:overlayKey(t,OSM_SCHEMA,defaultHeight),buildings,roads,streets:processStreetNodes(data.elements,nodes,h),water:processWater(data,t,nodes,ways,ring),...processLandcover(data,t,nodes,ways,ring),barriers:processBarriers(data,t,nodes,ways)};
 }
 function sample(t,x,z){const h=(t.size-1)*t.spacing/2;return terrainHeight(t,Math.max(-h,Math.min(h,x)),Math.max(-h,Math.min(h,z)));}
 function buildingGeometry(b,t){
@@ -149,5 +150,5 @@ export function overlayGeometry(o,t){
   const occupied=([x,z])=>blocked(x,z)||roadAt(x,z).road;
   return {...mesh,...buildingDetails(b,mesh.top,(poly,out,height)=>drape(poly,t,out,height),occupied,inBounds)};
  });
- return {buildings,roads:o.roads.map(r=>roadGeometry(r,t,([x,z])=>blocked(x,z))),landcover:o.landcover??[],grass:mappedGrass(o,t,water),trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water};
+ return {buildings,roads:o.roads.map(r=>roadGeometry(r,t,([x,z])=>blocked(x,z))),streets:streetGeometry(o,t,(poly,out,height)=>drape(poly,t,out,height),blocked),landcover:o.landcover??[],grass:mappedGrass(o,t,water),trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water};
 }

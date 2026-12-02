@@ -16,6 +16,10 @@ let browser,overpass;
 const live=process.env.ROVER_OSM_TERRAIN;
 const surfaceFixture=structuredClone(osm),surfaceTypes=['asphalt','concrete','paved','gravel','compacted','dirt','sand','mud','grass'];
 surfaceFixture.elements.find(e=>e.type==='relation'&&e.id===20).tags['building:levels']='3';
+surfaceFixture.elements.find(e=>e.type==='node'&&e.id===32).tags={highway:'crossing','crossing:markings':'zebra'};
+for(const [i,north] of [-14,-8,3,17].entries()){
+ surfaceFixture.elements.push({type:'node',id:900+i,lat:north/110574.2758,lon:-4/111319.4908,tags:{highway:'street_lamp'}});
+}
 for(const [i,surface]of surfaceTypes.entries()){
  const east=-60+i*14,a=1000+i*2,b=a+1;
  surfaceFixture.elements.push({type:'node',id:a,lat:-70/110574.2758,lon:east/111319.4908},{type:'node',id:b,lat:-27/110574.2758,lon:east/111319.4908},{type:'way',id:2000+i,nodes:[a,b],tags:{highway:'service',width:'6',surface}});
@@ -25,6 +29,11 @@ for(const [i,[north,east]] of meadow.entries()){
  surfaceFixture.elements.push({type:'node',id:3000+i,lat:north/110574.2758,lon:east/111319.4908});
 }
 surfaceFixture.elements.push({type:'way',id:3010,nodes:[3000,3001,3002,3003,3000],tags:{landuse:'meadow'}});
+const field=[[24,-37],[46,-37],[46,-18],[24,-18]];
+for(const [i,[north,east]] of field.entries()){
+ surfaceFixture.elements.push({type:'node',id:3100+i,lat:north/110574.2758,lon:east/111319.4908});
+}
+surfaceFixture.elements.push({type:'way',id:3110,nodes:[3100,3101,3102,3103,3100],tags:{landuse:'farmland'}});
 try{
  overpass=http.createServer((req,res)=>{req.resume();res.setHeader('Content-Type','application/json');res.end(JSON.stringify(surfaceFixture));});overpass.listen(0,'127.0.0.1');await once(overpass,'listening');
  const t=live?JSON.parse(await fs.readFile(live)): {...fixture,heights:fixture.heights.map((_,i)=>(Math.floor(i/33)-16)*(i%33-16)*.02)};
@@ -68,7 +77,52 @@ try{
  });
  assert.ok(geometry.roads.length&&geometry.buildings.length);for(const kind of ['windows','roof','base'])assert.ok(geometry.buildings.some(b=>b.kind===kind),`${kind} batch`);
  if(!live){
+  const bales=await page.evaluate(async()=>{
+   const {fpvOutput}=await import('/app.js'),mesh=fpvOutput.scene.getObjectByName('instanced-hay-bale');
+   return mesh?.isInstancedMesh?mesh.count:0;
+  });
+  assert.ok(bales>=1&&bales<=4,'the fixture field uses one batched mesh for its bales');
   for(const name of ['sidewalks:asphalt','sidewalks:curb','balconies:slab','balconies:rail','utilities:iron','utilities:inset'])assert.ok(geometry.urban.includes(`osm-${name}`),name);
+  const streetPerformance=await page.evaluate(async()=>{
+   const {fpvOutput:f}=await import('/app.js'),{updateRoadsideDetail}=await import('/osm-view.js');
+   const world=f.scene.userData.world,street=world.userData.streetScenery;
+   const camera=f.camera.clone();
+   camera.aspect=f.canvas.width/f.canvas.height;
+   camera.updateProjectionMatrix();
+   const route=[-15,-9,-3],results=[];
+   const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+   const assetNames=street.cells.flatMap(({group})=>group.children.map(child=>child.name));
+   camera.position.set(0,1,-500);
+   updateRoadsideDetail(world,camera,1);
+   const culled=street.cells.every(({group})=>!group.visible);
+   for(const daylight of [1,0]){
+    const calls=[],baselineTimes=[],detailTimes=[];
+    for(const x of route){
+     camera.position.set(x,1.05,-1.7);
+     camera.lookAt(x+10,1.6,-.4);
+     const draw=enabled=>{
+      updateRoadsideDetail(world,camera,daylight);
+      if(!enabled)for(const {group} of street.cells)group.visible=false;
+      const start=performance.now();
+      f.renderer.render(f.scene,camera);
+      return {ms:performance.now()-start,calls:f.renderer.info.render.calls};
+     };
+     draw(false);draw(true);
+     for(let i=0;i<4;i++){
+      const base=draw(false),detail=draw(true);
+      baselineTimes.push(base.ms);detailTimes.push(detail.ms);calls.push(detail.calls-base.calls);
+     }
+    }
+    results.push({daylight,emissive:street.glass.emissiveIntensity,addedDrawCalls:Math.max(...calls),baselineCpuMs:median(baselineTimes),detailCpuMs:median(detailTimes)});
+   }
+   return {culled,assetNames,results};
+  });
+  assert.ok(streetPerformance.culled);
+  for(const name of ['osm-crosswalks','osm-lamp-poles','osm-lamp-glass'])assert.ok(streetPerformance.assetNames.includes(name),name);
+  assert.equal(streetPerformance.results[0].emissive,0);
+  assert.ok(streetPerformance.results[1].emissive>1);
+  assert.ok(streetPerformance.results.every(r=>r.addedDrawCalls>0&&r.addedDrawCalls<=5),JSON.stringify(streetPerformance));
+  console.log('OSM street scenery (CPU submission, ms):',JSON.stringify(streetPerformance.results));
   assert.ok(geometry.shoulders.length,'unpaved fixture roads have visible shoulder meshes');
   const detail = await page.evaluate(async()=>{
    const {fpvOutput}=await import('/app.js'),{updateRoadsideDetail}=await import('/osm-view.js');
