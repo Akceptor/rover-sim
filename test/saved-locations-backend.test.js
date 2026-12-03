@@ -160,8 +160,21 @@ test('selecting Custom blocks saving the previous installed favorite until Custo
   assert.ok(pending.worldRevision>loaded.worldRevision);assert.equal(pending.canSaveLocation,false);assert.deepEqual(pending.home,terrain.home);assert.equal(pending.running,false);
   s.messages.length=0;s.send({type:'saveLocation',name:'Wrong Custom world',worldRevision:pending.worldRevision});await message(s,'error');assert.equal((await f.store.list()).length,1);assert.deepEqual(await f.store.read(favorite.id),original);
   const packet=Buffer.alloc(40);packet.writeUInt16LE(18458);packet.writeUInt16LE(100,2);packet.writeUInt32LE(1,4);const reply=sensorReply(udp,f.config.udpPort);udp.send(packet,f.config.udpPort,'127.0.0.1');await reply;
-  for(const hex of ['fd2c0000000101a400000000000000000000000000000000000000000000c3f51cc100000000000000000000000098e4001eb01d2a1253ae','fd0f0000000101210000e803000098e4001eb01d2a1260cf026c8f','fd0900000001010000000f0000000a030104037547'])udp.send(Buffer.from(hex,'hex'),f.config.mavlink.port,'127.0.0.1');
-  const custom=await ready(s);assert.equal(custom.selectedLocation,'custom');assert.equal(custom.home.lat,customHome.lat);assert.equal(custom.canSaveLocation,true);assert.equal(custom.running,true);assert.equal(f.requests(),0);
+  const telemetryFrames=[
+   'fd2c0000000101a400000000000000000000000000000000000000000000c3f51cc100000000000000000000000098e4001eb01d2a1253ae',
+   'fd0f0000000101210000e803000098e4001eb01d2a1260cf026c8f',
+   'fd0900000001010000000f0000000a030104037547',
+  ].map(hex=>Buffer.from(hex,'hex'));
+  // SITL keeps sending GPS and heartbeat frames while terrain and physics load.
+  const custom=await until(async()=>{
+   for(const frame of telemetryFrames){
+    await new Promise((resolve,reject)=>udp.send(frame,f.config.mavlink.port,'127.0.0.1',error=>error?reject(error):resolve()));
+   }
+   const state=await s.state();
+   assert.notEqual(state.startTerrain.status,'error',state.startTerrain.message);
+   return state.startTerrain.status==='ready'&&state;
+  });
+  assert.equal(custom.selectedLocation,'custom');assert.equal(custom.home.lat,customHome.lat);assert.equal(custom.canSaveLocation,true);assert.equal(custom.running,true);assert.equal(f.requests(),0);
  }finally{udp.close();await f.close();}
 });
 
