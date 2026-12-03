@@ -9,15 +9,23 @@ export function createVehicle(c){
  const legacy=(c.id==='mn168'||!c.id)&&c.drivetrain!=='tracked';
  const v=legacy?createCrawler(c):c.id==='heavy-crawler'?createHeavyCrawler(c):c.id==='tracked-crawler'?createTrackedCrawler(c):c.id==='yk4061'&&c.drivetrain==='wheeled'?createRockslide(c):createProfileModel(c);
  v.tracks??=[];
- v.update=s=>{
+ v.update=(s,suspensionBlend=1)=>{
   for(let i=0;i<v.wheels.length;i++){
    const w=s.wheels?.[i];if(!w)continue;
-   v.wheels[i].steer.position.set(w.x,w.y,w.z);
+   const position=v.wheels[i].steer.position;
+   position.set(w.x,T.MathUtils.lerp(position.y,w.y,suspensionBlend),w.z);
    v.wheels[i].steer.rotation.y=w.steering??0;
    v.wheels[i].spin.rotation.z=w.rotation??0;
   }
   v.updateAxles?.();
-  for(const track of v.tracks){const motion=s.tracks?.find(t=>t.side===track.side);if(motion&&Number.isFinite(motion.distance))track.animate(motion.distance);if(motion){const contacts=motion.contacts?.filter(p=>p.contact&&Number.isFinite(p.y))??[];const rest=-c.suspension,travel=c.suspensionTuning?.travel??c.suspension;track.carrier.position.y=contacts.length?T.MathUtils.clamp(contacts.reduce((sum,p)=>sum+p.y,0)/contacts.length+c.trackGeometry.radius*1.055,rest-travel,rest+travel):rest;}}
+  for(const track of v.tracks){
+   const motion=s.tracks?.find(t=>t.side===track.side);if(!motion)continue;
+   if(Number.isFinite(motion.distance))track.animate(motion.distance);
+   const contacts=motion.contacts?.filter(p=>p.contact&&Number.isFinite(p.y))??[];
+   const rest=-c.suspension,travel=c.suspensionTuning?.travel??c.suspension;
+   const height=contacts.length?T.MathUtils.clamp(contacts.reduce((sum,p)=>sum+p.y,0)/contacts.length+c.trackGeometry.radius*1.055,rest-travel,rest+travel):rest;
+   track.carrier.position.y=T.MathUtils.lerp(track.carrier.position.y,height,suspensionBlend);
+  }
  };
  return v;
 }

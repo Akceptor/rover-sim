@@ -1,5 +1,6 @@
 import * as T from '/three.js';
 import {addCoins} from '/coin-view.js';
+import {createChaseCamera} from '/chase-camera.js';
 import {terrainHeight,terrainApproximationWarning} from '/terrain.js';
 import {createVideoLoss} from '/video-loss.js';
 import {updateWater} from '/water-view.js';
@@ -46,6 +47,7 @@ $('graphicsQuality')?.addEventListener('change',e=>{
  applyGraphicsProfile(resolveGraphicsProfile({preference,rendererName,devicePixelRatio:globalThis.devicePixelRatio}));
 });
 const weatherView=createWeatherView(scene,renderer,sun,ambient,scenery);const camera=new T.PerspectiveCamera(85,1,.015,150),chase=new T.PerspectiveCamera(65,1,.03,150);
+const chaseFollow=createChaseCamera(chase);
 // Rendering and video capture do not own physics or MAVLink control.
 export const fpvOutput={camera,canvas,renderer,scene};
 function box(size,color,parent=scene){const lambert=graphicsProfile.materialMode==='lambert',Material=lambert?T.MeshLambertMaterial:T.MeshStandardMaterial;const m=new T.Mesh(new T.BoxGeometry(...size),new Material({color,...(lambert?{}:{roughness:.85})}));m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
@@ -64,6 +66,7 @@ function renderLocations(favorites){
 function setup(m){
  const command=m.missionPlannerCommand??'';if($('missionPlannerCommand').value!==command)$('missionPlannerCopyStatus').textContent='';
  const c=m.config.vehicle,changed=activeVehicleId!==(c.id??'mn168');vehicleRevision=m.vehicleRevision??0;state=null;
+ chaseFollow.reset();
  $('vehicleSelect').replaceChildren(...(m.vehicles??[{id:c.id??'mn168',name:c.name??'MN168'}]).map(v=>{const o=document.createElement('option');o.value=v.id;o.textContent=v.name;return o;}));$('vehicleSelect').value=m.vehicleStatus?.pendingId??m.selectedVehicle??c.id??'mn168';
  $('activeVehicle').textContent=c.name??'MN168';$('activeVehicle').dataset.vehicle=c.id??'mn168';
  if(changed){keys.clear();}activeVehicleId=c.id??'mn168';
@@ -188,7 +191,7 @@ function release(){
 }
 addEventListener('blur',release);viewport.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
 setInterval(sendDriveKeys,40);
-const mount=new T.Vector3(),target=new T.Vector3(),chasePosition=new T.Vector3();let previousTime=0,previousWall=0,ratio=0;
+const mount=new T.Vector3(),target=new T.Vector3(),chassisPosition=new T.Vector3(),chassisRotation=new T.Quaternion();let previousTime=0,previousWall=0,ratio=0;
 let effectsTime=performance.now(),fpsSince=effectsTime,frames=0;
 function updateCoinHud(hunt,now){
  for(const [i,coin] of coinMeshes.entries()){
@@ -205,11 +208,15 @@ function updateCoinHud(hunt,now){
 }
 function render(){requestAnimationFrame(render);const now=performance.now(),effectsDt=(now-effectsTime)/1000;effectsTime=now;const width=viewport.clientWidth,height=viewport.clientHeight;if(canvas.width!==Math.floor(width*renderer.getPixelRatio())||canvas.height!==Math.floor(height*renderer.getPixelRatio())){renderer.setSize(width,height,false);for(const c of [camera,chase]){c.aspect=width/height;c.updateProjectionMatrix();}}
   if(state)updateCoinHud(state.coinHunt,now);
-  if(state&&config){const s=state,v=config.vehicle;rover.position.copy(s.position);rover.quaternion.copy(s.rotation);crawler.update(s);
+  const thirdPerson=$('camera').value==='chase';
+  if(state&&config){const s=state,v=config.vehicle;
+    chassisPosition.copy(s.position);chassisRotation.copy(s.rotation);
+    const suspensionBlend=chaseFollow.update(chassisPosition,chassisRotation,v,effectsDt,s.sensor?.timestamp,thirdPerson?rover:null);
+    if(!thirdPerson){rover.position.copy(chassisPosition);rover.quaternion.copy(chassisRotation);}
+    crawler.update(s,thirdPerson?suspensionBlend:1);
     const grounded=s.wheels?.some(w=>w.contact)||s.tracks?.some(t=>t.contacts.some(c=>c.contact));
-    vehicleEffects?.update(rover.position,rover.quaternion,s.speed,effectsDt,grounded&&now-lastReceive<500,scene.userData.terrain?s.groundContacts:undefined);
-    mount.set(v.cameraMount?.x||0,v.cameraMount?.y||0,v.cameraMount?.z||0).applyQuaternion(rover.quaternion).add(rover.position);camera.position.copy(mount);const pan=(s.camera?.panDeg??0)*Math.PI/180,tilt=(s.camera?.tiltDeg??0)*Math.PI/180;target.set(Math.cos(tilt)*Math.cos(pan),Math.sin(tilt),Math.cos(tilt)*Math.sin(pan)).applyQuaternion(rover.quaternion).add(mount);camera.up.set(0,1,0).applyQuaternion(rover.quaternion);camera.lookAt(target);
-    chasePosition.set(-Math.max(1.8,config.vehicle.length*3),Math.max(1.05,config.vehicle.length*1.5),Math.max(.5,config.vehicle.width*1.5)).applyQuaternion(rover.quaternion).add(rover.position);chase.position.lerp(chasePosition,.12);chase.lookAt(rover.position.clone().add(new T.Vector3(0,.1,0)));
+    vehicleEffects?.update(chassisPosition,chassisRotation,s.speed,effectsDt,grounded&&now-lastReceive<500,scene.userData.terrain?s.groundContacts:undefined);
+    mount.set(v.cameraMount?.x||0,v.cameraMount?.y||0,v.cameraMount?.z||0).applyQuaternion(chassisRotation).add(chassisPosition);camera.position.copy(mount);const pan=(s.camera?.panDeg??0)*Math.PI/180,tilt=(s.camera?.tiltDeg??0)*Math.PI/180;target.set(Math.cos(tilt)*Math.cos(pan),Math.sin(tilt),Math.cos(tilt)*Math.sin(pan)).applyQuaternion(chassisRotation).add(mount);camera.up.set(0,1,0).applyQuaternion(chassisRotation);camera.lookAt(target);
     const lost=!!s.water?.controlsDisabled;canvas.dataset.signal=lost?'lost':'ok';$('waterStatus').hidden=!lost;$('waterStatus').textContent=lost?`${s.water.reason} — Rover ${s.water.state==='submerged'?'submerged':'sinking'}. Controls disabled. Reset vehicle to recover${mode==='sitl'?' after stopping SITL':''}.`:'';viewport.querySelector('.osd').style.visibility=lost?'hidden':'';viewport.setAttribute('aria-disabled',String(lost));$('keyLegend').hidden=mode!=='standalone'||lost;if(lost&&keys.size)release();$('help').textContent=lost?'Driving disabled after water ingress. Reset vehicle to recover.':mode==='standalone'?'W/S or ↑/↓: forward / brake / reverse. A/D or ←/→: steer. Tap for small inputs, hold for full input. Release to stop. Space rights an overturned rover. Click the view to focus.':'Drive using Mission Planner or your MAVLink companion. Browser keys do not control physics.';
     $('speed').textContent=s.speed.toFixed(2);$('heading').textContent=`${Math.round(s.heading).toString().padStart(3,'0')}°`;$('time').textContent=s.simTime.toFixed(1);$('rate').textContent=s.rate;
     for(const [id,value,index]of [['steer',s.inputs.steering,config.steering.channel-1],['throttle',s.inputs.throttle,config.throttle.channel-1]]){$(id).textContent=`${value.toFixed(2)}${s.raw[index]?` · ${s.raw[index]} µs`:''}`;$(id+'Meter').value=value;}
@@ -236,7 +243,7 @@ function render(){requestAnimationFrame(render);const now=performance.now(),effe
     locationMap?.setPicking(baseLocations.length>0&&!$('locationSelect').disabled,unsafeSelection?'Disarm SITL before choosing a new start.':!baseLocations.length?'Use --choose-location or --mission-planner to pick a start.':mode==='standalone'&&s.running?'Stop physics before loading another location.':$('locationSelect').disabled?'Location selection is held while loading or while SITL is active.':'Click a start, then Load location.');locationMap?.update(s);
     $('terrainLoad').hidden=!s.startTerrain;$('retryTerrain').hidden=['ready','restart','verifying'].includes(s.startTerrain?.status)||(baseLocations.length>0&&s.startTerrain?.status==='selecting');$('retryTerrain').disabled=!online||!s.canRetryTerrain;$('retryTerrain').textContent=s.startTerrain?.status==='loading'?'Loading terrain…':'Retry terrain';
     $('run').textContent=s.running?'Stop physics':'Start physics';$('diagnostics').textContent=`RTF ${ratio.toFixed(2)} · packet age ${s.ageMs??'—'} ms · duplicates ${s.stats.duplicates} · skipped ${s.stats.skipped} · malformed ${s.stats.malformed}`;$('status').textContent=s.running?`${$('camera').value==='fpv'?'ONBOARD FPV':'CHASE'} · ${mode==='sitl'?'SITL actuator authority':'keyboard test mode'}`:'PHYSICS STOPPED · sensor time continues in SITL';
-  }const activeCamera=$('camera').value==='fpv'?camera:chase;weatherView.update(state?.weather,state?.home,activeCamera,lastReceive);fitFar();scenery.sky.position.copy(activeCamera.position);updateWater(scene.userData.world,now,state?.groundContacts,state?.speed??0);
+  }const activeCamera=thirdPerson?chase:camera;weatherView.update(state?.weather,state?.home,activeCamera,lastReceive);fitFar();scenery.sky.position.copy(activeCamera.position);updateWater(scene.userData.world,now,state?.groundContacts,state?.speed??0);
   updateRoadsideDetail(scene.userData.world,activeCamera,scene.userData.weather?.daylight);
   if(state?.water?.controlsDisabled)videoLoss.render(renderer,now);else renderer.render(scene,activeCamera);cameraVideo.capture(canvas,performance.now());
  frames++;
