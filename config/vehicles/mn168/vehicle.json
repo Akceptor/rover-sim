@@ -18,7 +18,7 @@
   "torqueSplit": 0.5,
   "diff": { "front": "locked", "rear": "locked" },
 
-  "engineForce": 7,
+  "engineForce": 20,
   "maxSpeed": 1.2,
   "rollingResistance": 0.25,
   "brakeImpulse": 0.04,

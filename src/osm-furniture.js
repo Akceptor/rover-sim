@@ -107,7 +107,24 @@ export function furnitureObjects(terrain,furniture){
   const steps=count||Math.min(128,Math.max(1,Math.round(length/.32)));
   const low=elevation(path[0]),end=path.at(-1),delta=elevation(end)-low;
   const estimatedRise=steps<=4?.09:.15;
-  const rise=connections.has(end.join(','))?delta/steps:delta>=steps*.065?delta/steps:estimatedRise;
+  const connected=connections.has(end.join(','));
+  const followTerrain=!connected&&steps>4&&length>=terrain.spacing&&delta>0;
+  const rise=connected||followTerrain||delta>=steps*.065?delta/steps:estimatedRise;
+  const treadHeights=Array.from({length:steps},(_,i)=>low+(i+1)*rise);
+  if(followTerrain){
+   // Follow measured grade along longer flights so terrain curvature doesn't
+   // turn a wide stair into a raised wall alongside the adjacent path.
+   let start=0,part=0;
+   for(let i=0;i<steps-1;i++){
+    const distance=(i+1)*length/steps;
+    while(part<parts.length-1&&start+parts[part].length<distance)start+=parts[part++].length;
+    const {a,b,length:span}=parts[part];
+    const expected=treadHeights[i];
+    const surveyed=height(sample(a,b,(distance-start)/span));
+    const previous=i?treadHeights[i-1]:low;
+    treadHeights[i]=Math.max(previous,Math.min(low+delta,expected*.20+surveyed*.80));
+   }
+  }
   let travelled=0;
   for(const {a,b,length:span} of parts){
    const yaw=-Math.atan2(b[1]-a[1],b[0]-a[0]);
@@ -117,7 +134,7 @@ export function furnitureObjects(terrain,furniture){
     const from=Math.max(start,step*length/steps),to=Math.min(travelled,(step+1)*length/steps);
     if(to-from<=.001)continue;
     const [x,z]=sample(a,b,((from+to)/2-start)/span);
-    const top=low+(step+1)*rise,bottom=Math.min(top-.12,height([x,z])-.08);
+    const top=treadHeights[step],bottom=Math.min(top-.12,height([x,z])-.08);
     box('stair-tread',0xa49b8e,[to-from+.008,top-bottom,width],[x,(top+bottom)/2,z],yaw);
     if(to>=travelled-.001)break;
    }
@@ -125,7 +142,7 @@ export function furnitureObjects(terrain,furniture){
   // The elevation raster can miss the upper landing of a short flight.
   // Blend that landing back into the approach on the high side.
   const top=low+steps*rise,gap=top-height(end);
-  if(connections.has(end.join(','))||gap<=.035)continue;
+  if(connected||steps>4||gap<=.035)continue;
   const {a,b,length:span}=parts.at(-1);
   const dx=(b[0]-a[0])/span,dz=(b[1]-a[1])/span;
   const run=Math.min(3,Math.max(.4,gap*5));

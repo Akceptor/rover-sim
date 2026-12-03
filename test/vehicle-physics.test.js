@@ -30,6 +30,20 @@ test('uphill throttle builds drive torque even when the rover initially rolls do
   }finally{p.free();}
  }
 });
+
+test('all three 4WD crawlers sustain a straight climb on a dry 40 degree ramp',async()=>{
+ const pitch=40*Math.PI/180;
+ const rotation={x:0,y:0,z:Math.sin(pitch/2),w:Math.cos(pitch/2)};
+ for(const profile of ['mn168','heavy-crawler','yk4061'])await using(profile,p=>{
+  p.world.createCollider(R.ColliderDesc.cuboid(5,.1,2).setTranslation(0,5,0).setRotation(rotation));
+  p.body.setRotation(rotation,true);
+  p.body.setTranslation({x:0,y:5+(.1+p.spawnHeight())/Math.cos(pitch),z:0},true);
+  const start=run(p,.5).position;
+  const end=run(p,6.5,1);
+  assert.ok(end.position.x-start.x>.5&&end.position.y-start.y>.4,`${profile} gains elevation`);
+  assert.ok(end.speed>.25&&end.wheels.every(w=>w.contact),`${profile} holds speed and traction`);
+ });
+});
 test('wheeled front steering and profile dimensions follow state and real mass',async()=>using('heavy-crawler',p=>{
  const s=run(p,3,.5,.5);assert.ok(s.position.z>.1);assert.ok(s.heading>10&&s.heading<150);
  assert.equal(s.wheels.length,4);assert.equal(s.wheels[0].x,p.c.wheelbase/2);assert.ok(Math.abs(p.steerAngle+p.c.maxSteer*.5)<1e-6);assert.ok(s.wheels[0].steering<0&&s.wheels[1].steering<s.wheels[0].steering);assert.equal(s.wheels[2].steering,0);assert.ok(Math.abs(p.body.mass()-p.c.mass)<1e-4);
@@ -72,9 +86,14 @@ test('tracked spawn follows track radius, and multi-ray prototype crosses the ra
 const rearSlip=p=>{const q=p.body.rotation(),com=p.body.worldCom(),at={x:com.x+rotate(q,{x:-p.c.wheelbase/2,y:0,z:0}).x,y:com.y,z:com.z+rotate(q,{x:-p.c.wheelbase/2,y:0,z:0}).z},v=p.body.velocityAtPoint(at),r=rotate(q,{x:0,y:0,z:1}),f=rotate(q,{x:1,y:0,z:0});return Math.atan2(Math.abs(v.x*r.x+v.y*r.y+v.z*r.z),Math.abs(v.x*f.x+v.y*f.y+v.z*f.z))*180/Math.PI;};
 test('full-throttle full-lock turn keeps rear-axle slip small',async()=>{
  for(const id of ['mn168','heavy-crawler'])await using(id,p=>{
-  run(p,2,1,0);const h0=p.state().heading;let max=0;
-  for(let i=0;i<400;i++){p.step(.01,1,1);if(i>=200)max=Math.max(max,rearSlip(p));}
-  const s=p.state(),d=Math.abs(((s.heading-h0+540)%360)-180);
+  run(p,2,1,0);let heading=p.state().heading,max=0,turn=0;
+  for(let i=0;i<400;i++){
+   p.step(.01,1,1);
+   const next=p.state().heading;
+   turn+=((next-heading+540)%360)-180;heading=next;
+   if(i>=200)max=Math.max(max,rearSlip(p));
+  }
+  const s=p.state(),d=Math.abs(turn);
   console.log(id,'max rear slip',max.toFixed(2));
   assert.ok(max<5,`${id} rear slip ${max}`);assert.ok(d>20,`${id} heading change ${d}`);
   assert.ok(rotate(p.body.rotation(),{x:0,y:1,z:0}).y>.9);

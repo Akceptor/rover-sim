@@ -16,7 +16,7 @@
   "ackermannFactor": 1,
   "torqueSplit": 0.5,
   "diff": { "front": "locked", "rear": "locked" },
-  "engineForce": 19,
+  "engineForce": 76,
   "maxSpeed": 1.4,
   "rollingResistance": 0.85,
   "brakeImpulse": 0.17,

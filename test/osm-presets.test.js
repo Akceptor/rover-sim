@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import R from '@dimforge/rapier3d-compat';
 import {findLocation,locationPresets} from '../src/locations.js';
 import {loadStartTerrain} from '../src/start-terrain.js';
 import {loadOsmOverlay} from '../src/osm-cache.js';
-import {overlayGeometry,overlayOccupies} from '../src/osm.js';
+import {overlayGeometry,overlayOccupies,terrainProjection} from '../src/osm.js';
 import {Physics} from '../src/physics.js';
 import {loadConfig} from '../src/config.js';
 import {terrainHeight} from '../src/terrain.js';
@@ -59,5 +60,22 @@ test('the bundled park spawn gives the MN168 access to the downhill steps and an
   }
   const {position}=physics.state();
   assert.ok(position.x>10.1&&crest-position.y>.22,'MN168 clears the downhill flight');
+ }finally{physics.free();}
+});
+
+test('the long park stair flight follows terrain at the reported pin and the YK4061 can drive off north',async()=>{
+ const {terrain}=await loadStartTerrain(findLocation('stryiskyi-park'));
+ const {overlay}=await loadOsmOverlay(terrain,{cacheDir:path.join(os.tmpdir(),'rover-no-park-cache'),fetcher:()=>assert.fail('expected a bundled snapshot')});
+ const [x,z]=terrainProjection(terrain.home)(49.8288505,24.0282558);
+ const ground=terrainHeight(terrain,x,z);
+ const physics=await Physics.create('yk4061',true,terrain,overlay);
+ try{
+  physics.step(.01,0,0);
+  const ray=new R.Ray({x,y:ground+2,z},{x:0,y:-1,z:0});
+  const hit=physics.world.castRay(ray,3,true);
+  assert.ok(hit&&hit.timeOfImpact>1.7,'fitted stair must not create an oversized ledge at the pin');
+  physics.body.setTranslation({x,y:ground+2-hit.timeOfImpact+physics.spawnHeight(),z},true);
+  for(let i=0;i<350;i++)physics.step(.01,i<50?0:1,0);
+  assert.ok(physics.state().position.x>x+1,'YK4061 leaves the reported pin toward the lower path');
  }finally{physics.free();}
 });
