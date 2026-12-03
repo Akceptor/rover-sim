@@ -128,8 +128,9 @@ Choose **Vehicle → Load vehicle** beside the location controls. The HUD shows 
 | `mn168` | Small front-steered 4WD crawler (default) | 1.5 kg | 0.215 / 0.125 m | 0.041 m | 1.2 m/s |
 | `heavy-crawler` | Larger front-steered expedition crawler | 9 kg | 0.46 / 0.38 m | 0.095 m | 1.5 m/s |
 | `tracked-crawler` | Independently driven twin tracks | 7 kg | 0.34 m between tracks | 0.075 m | 0.85 m/s |
+| `yk4061` | YIKONG Rockslide 1:6 4WD | 5.9 kg | 0.495 / 0.330 m | 0.090 m | 1.4 m/s |
 
-These are **starting estimates**, not measured manufacturer specifications. Dimensions, CoG, collision shells, camera mount, suspension, grip and drivetrain tuning live in `config/vehicles/<id>/vehicle.json`, in metres, kilograms, seconds, newtons and radians. Vehicle and location are independent. Bundled terrain works with `"osm": false`.
+Dimensions, CoG, collision shells, camera mount, suspension, grip and drivetrain tuning live in `config/vehicles/<id>/vehicle.json`, in metres, kilograms, seconds, newtons and radians. The YK4061 uses a published 495 mm wheelbase, 180 × 70 mm tires, and 5.9 kg mass. Its track estimate subtracts the tire width from the published 400 mm overall width. Suspension, grip, drivetrain, and FPV tuning are simulation estimates. Vehicle and location are independent. Bundled terrain works with `"osm": false`. [RC4MAX product photos and specifications](https://www.rc4max.com/yikong-rock-crawler-rock-slide-1-6-4wd-red) · [YK4061 instruction manual](https://www.rctoysforum.com/wp-content/uploads/2025/05/YK4061%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf#page=2)
 
 Wheeled profiles also take drivetrain fields: `steerRate` (rad/s servo slew, 0–100), `ackermannFactor` (0 parallel steer … 1 true Ackermann), `torqueSplit` (front-axle drive share, 0 RWD … 1 FWD) and `diff` (`{"front","rear"}`, each `"locked"` or `"open"`). `maxSteer` stays the centre (bicycle) angle. Tracked profiles carry but ignore them.
 

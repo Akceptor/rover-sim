@@ -6,13 +6,15 @@ import path from 'node:path';
 import {vehicleProfiles,resolveVehicle,resolveVehicleConfig} from '../src/vehicles.js';
 import {loadConfig} from '../src/config.js';
 
-test('three validated distinct built-in profiles with SI dimensions',()=>{
- assert.equal(vehicleProfiles.length,3);
+test('built-in profiles have distinct IDs and valid SI dimensions',()=>{
+ assert.equal(new Set(vehicleProfiles.map(v=>v.id)).size,vehicleProfiles.length);
  for(const v of vehicleProfiles){assert.deepEqual(resolveVehicle(v),v);assert.ok(v.mass>0);assert.ok(v.cameraMount.y>v.height/2);assert.ok(Number.isFinite(v.fpvFov)&&v.fpvFov>=40&&v.fpvFov<=120);}
  assert.equal(resolveVehicle().id,'mn168');
  const a=resolveVehicle('mn168'),b=resolveVehicle('heavy-crawler'),t=resolveVehicle('tracked-crawler');
  for(const k of ['wheelbase','track','wheelRadius','mass','engineForce'])assert.notEqual(a[k],b[k]);
  assert.equal(t.drivetrain,'tracked');assert.ok(t.trackGeometry.samples>=3);
+ const rockslide=resolveVehicle('yk4061');
+ assert.deepEqual([rockslide.mass,rockslide.wheelbase,rockslide.wheelRadius,rockslide.wheelWidth],[5.9,.495,.09,.07]);
 });
 test('legacy inline vehicle and PWM calibrations survive profile resolution and config loading',()=>{
  const raw=JSON.parse(fs.readFileSync(new URL('../config/default.json',import.meta.url)));

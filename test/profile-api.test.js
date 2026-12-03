@@ -31,7 +31,7 @@ const profile=(id,patch={})=>({...readProfileFiles('mn168').profile,id,...patch}
 
 test('GET lists profiles with sitlParm and the active id',()=>using(async({call})=>{
  const r=await call('GET','/api/vehicles');assert.equal(r.status,200);assert.equal(r.json.active,'mn168');
- assert.deepEqual(r.json.profiles.map(p=>p.id).sort(),['heavy-crawler','mn168','tracked-crawler']);
+ assert.deepEqual(r.json.profiles.map(p=>p.id).sort(),['heavy-crawler','mn168','tracked-crawler','yk4061']);
  for(const p of r.json.profiles){assert.equal(p.profile.id,p.id);assert.equal(typeof p.sitlParm,'string');}
 }));
 test('PUT creates a new profile directory with vehicle.json and sitl.parm',()=>using(async({call,calls})=>{

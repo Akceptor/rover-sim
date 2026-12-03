@@ -1,0 +1,58 @@
+{
+  "id": "yk4061",
+  "name": "YIKONG YK4061 · Rockslide 1:6",
+  "drivetrain": "wheeled",
+  "mass": 5.9,
+  "length": 0.67,
+  "width": 0.25,
+  "height": 0.055,
+  "wheelbase": 0.495,
+  "track": 0.33,
+  "wheelRadius": 0.09,
+  "wheelWidth": 0.07,
+  "suspension": 0.07,
+  "maxSteer": 0.5,
+  "steerRate": 6,
+  "ackermannFactor": 1,
+  "torqueSplit": 0.5,
+  "diff": { "front": "locked", "rear": "locked" },
+  "engineForce": 19,
+  "maxSpeed": 1.4,
+  "rollingResistance": 0.85,
+  "brakeImpulse": 0.17,
+  "centerOfGravity": { "x": 0.018, "y": -0.02, "z": 0 },
+  "cameraMount": { "x": 0.15, "y": 0.17, "z": 0 },
+  "fpvFov": 85,
+  "suspensionTuning": {
+    "stiffness": 84,
+    "compression": 4.5,
+    "relaxation": 5.3,
+    "travel": 0.06,
+    "maxForce": 230,
+    "grip": 1.85,
+    "sideGrip": 1
+  },
+  "drive": {
+    "deadband": 0.026,
+    "riseRate": 1.25,
+    "fallRate": 3,
+    "reverseThreshold": 0.08,
+    "neutralBrake": 0.85,
+    "reverseBrake": 1
+  },
+  "contactModel": "multi-ray",
+  "trackGeometry": {
+    "length": 0.36,
+    "width": 0.06,
+    "radius": 0.065,
+    "samples": 5,
+    "lateralResistance": 7
+  },
+  "collisionBoxes": [
+    { "size": [0.56, 0.055, 0.21], "position": [0, 0, 0] },
+    { "size": [0.185, 0.045, 0.237], "position": [0.225, 0.039, 0] },
+    { "size": [0.205, 0.019, 0.208], "position": [-0.085, 0.14, 0] },
+    { "size": [0.031, 0.033, 0.255], "position": [0.319, -0.017, 0] },
+    { "size": [0.035, 0.065, 0.211], "position": [-0.316, 0.014, 0] }
+  ]
+}

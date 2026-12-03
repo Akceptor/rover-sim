@@ -1,0 +1,6 @@
+# YK4061 initial crawl tune. Saved parameters take precedence.
+SERVO2_FUNCTION 26
+SERVO4_FUNCTION 70
+CRUISE_SPEED 0.8
+WP_SPEED 0.8
+TURN_RADIUS 0.9
