@@ -13,6 +13,8 @@ __pycache__/
 config/launcher.local.json
 *.osm-settings.local.json
 *.osm-settings.local.json.*.tmp
+*.startup.local.json
+*.startup.local.json.*.tmp
 
 !assets/textures/*.png
 

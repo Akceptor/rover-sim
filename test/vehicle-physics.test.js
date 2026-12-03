@@ -131,7 +131,7 @@ test('ackermann turn radius matches geometry',async()=>using('mn168',p=>{
  console.log('ackermann radius',r.toFixed(3),'geometry',k.toFixed(3));assert.ok(Math.abs(r-k)/k<.15,`radius ${r} vs ${k}`);
 }));
 const record=p=>{const out=Array.from({length:4},()=>[]);for(let g=0;g<4;g++)for(const i of p.wheelGroups[g]){const set=p.car.setWheelEngineForce.bind(p.car);p.car.setWheelEngineForce=(j,f)=>{if(j===i)out[g].push(f);set(j,f);};}return out;};
-test('torqueSplit 0 drives only rear',async()=>wheeled({torqueSplit:0},p=>{
+test('torqueSplit 0 sends no drive torque to the front axle',async()=>wheeled({torqueSplit:0,diff:{front:'open',rear:'locked'}},p=>{
  const f=record(p),x0=p.state().position.x;run(p,1,1,0);const s=run(p,1,1,0);
  assert.ok(f[0].every(x=>x===0)&&f[1].every(x=>x===0));assert.ok(f[2].some(x=>x>0));assert.ok(s.position.x-x0>.2);
 }));
@@ -140,8 +140,12 @@ test('locked diff drives with a lifted wheel, open diff stalls that axle',async(
   p.world.createCollider(R.ColliderDesc.cuboid(.5,.025,.07).setTranslation(0,.025,-.13));p.world.createCollider(R.ColliderDesc.cuboid(.5,.06,.05).setTranslation(0,.06,0));
   p.body.setTranslation({x:0,y:.2,z:0},true);p.body.setRotation({x:0,y:0,z:0,w:1},true);p.body.setLinvel({x:0,y:0,z:0},true);run(p,2);
   const s=p.state();assert.ok(!s.wheels[1].contact&&s.wheels[0].contact,JSON.stringify(s.wheels.map(w=>w.contact)));
-  const f=record(p);run(p,1,1,0);const sum=f[0].reduce((a,b)=>a+Math.abs(b),0)+f[1].reduce((a,b)=>a+Math.abs(b),0);
+  const f=record(p),driven=run(p,1,1,0);const sum=f[0].reduce((a,b)=>a+Math.abs(b),0)+f[1].reduce((a,b)=>a+Math.abs(b),0);
   assert.ok(moves?sum>0:sum<1e-9,`${mode} ${sum}`);
+  if(moves){
+   assert.notEqual(driven.wheels[0].rotation,0);
+   assert.equal(driven.wheels[0].rotation,driven.wheels[1].rotation,'the unloaded wheel follows the locked axle');
+  }
  });
 });
 const startState=p=>{const s=p.state();return {position:{...s.position},velocity:{...s.velocity},driveDemand:[...s.driveDemand],steerAngle:p.steerAngle};};

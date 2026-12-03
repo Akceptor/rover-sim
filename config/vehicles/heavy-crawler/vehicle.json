@@ -39,7 +39,7 @@
 
   "drive": {
     "deadband": 0.025,
-    "riseRate": 1.1,
+    "riseRate": 1.8,
     "fallRate": 2.8,
     "reverseThreshold": 0.08,
     "neutralBrake": 1,

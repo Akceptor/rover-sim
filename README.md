@@ -28,6 +28,8 @@ The launcher opens [http://127.0.0.1:8090](http://127.0.0.1:8090) automatically.
 
 ## Start with ArduRover SITL
 
+The standalone location picker restores the last loaded crawler and cached start, including map pins and saved locations. If a map pin needs a new download, select **Load location** to continue. The SITL picker restores the crawler and preselects the location for you to confirm. The simulator stores these selections locally beside the backend config.
+
 For an all-Windows setup, install Mission Planner and use its **Simulation** tab to download ArduRover SITL. Stop the Mission Planner simulation before starting the Rover Sim launcher. The executable must support the ArduPilot JSON backend.
 
 In PowerShell, copy the example launcher config once and edit it.
@@ -135,6 +137,11 @@ Dimensions, CoG, collision shells, camera mount, suspension, grip and drivetrain
 Wheeled profiles also take drivetrain fields: `steerRate` (rad/s servo slew, 0–100), `ackermannFactor` (0 parallel steer … 1 true Ackermann), `torqueSplit` (front-axle drive share, 0 RWD … 1 FWD) and `diff` (`{"front","rear"}`, each `"locked"` or `"open"`). `maxSteer` stays the centre (bicycle) angle. Tracked profiles carry but ignore them.
 
 For SITL changes, **disarm first** and wait for the browser to show fresh disarmed telemetry. The simulator holds physics while switching. The managed launcher restarts only SITL, preserving its saved parameters. In `--mission-planner` mode, stop SITL, **Copy command** again, paste into **Simulation → Extra command line**, and start **Rover**. A changed command clears the copied indicator. Wait for output verification before starting physics. Unknown or armed telemetry blocks changes.
+
+Locked axles use one simulated wheel speed across both tires. Tire grip
+determines how much each contact can push or resist that axle. The front and
+rear axles keep their configured torque split. Wheel contact still uses rays,
+so obstacles affect the axle through the contact forces the rays detect.
 
 ### Track outputs and saved parameters
 

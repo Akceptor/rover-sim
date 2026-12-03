@@ -28,7 +28,7 @@ async function importPatch(home,out,signal,onStage){
   throw Error('Terrain importer exited before completing the download',{cause:error});
  }
 }
-export async function loadStartTerrain(home,{cacheDir=path.join(root,'.run/terrain-cache'),importer=importPatch,signal,onStage}={}){
+export async function loadStartTerrain(home,{cacheDir=path.join(root,'.run/terrain-cache'),importer=importPatch,signal,onStage,cachedOnly=false}={}){
  if(!home||!Number.isFinite(home.lat)||Math.abs(home.lat)>85||!Number.isFinite(home.lon)||Math.abs(home.lon)>180)throw Error('Invalid start coordinates');
  const read=async file=>{
   const terrain=validateTerrain(JSON.parse(await fs.readFile(file,'utf8')));
@@ -41,6 +41,7 @@ export async function loadStartTerrain(home,{cacheDir=path.join(root,'.run/terra
  if(bundled)return {terrain:await read(path.join(root,'assets/terrain',bundled.terrain)),cached:true};
  const file=path.join(cacheDir,`${home.lat.toFixed(7)}_${home.lon.toFixed(7)}.json`);
  try{return {terrain:await read(file),cached:true};}catch(error){if(error.name==='AbortError')throw error;}
+ if(cachedOnly)return null;
  await fs.mkdir(cacheDir,{recursive:true});const temp=`${file}.${process.pid}.tmp`;
  try{
   await importer(home,temp,signal,onStage);signal?.throwIfAborted();const terrain=await read(temp);

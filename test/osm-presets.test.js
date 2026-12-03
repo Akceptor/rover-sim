@@ -75,7 +75,8 @@ test('the long park stair flight follows terrain at the reported pin and the YK4
   const hit=physics.world.castRay(ray,3,true);
   assert.ok(hit&&hit.timeOfImpact>1.7,'fitted stair must not create an oversized ledge at the pin');
   physics.body.setTranslation({x,y:ground+2-hit.timeOfImpact+physics.spawnHeight(),z},true);
-  for(let i=0;i<350;i++)physics.step(.01,i<50?0:1,0);
+  physics.body.setRotation({x:0,y:0,z:0,w:1},true);
+  for(let i=0;i<550;i++)physics.step(.01,i<50?0:1,0);
   assert.ok(physics.state().position.x>x+1,'YK4061 leaves the reported pin toward the lower path');
  }finally{physics.free();}
 });

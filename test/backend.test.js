@@ -8,13 +8,49 @@ import {WebSocket} from 'ws';
 import {findLocation} from '../src/locations.js';
 async function launch(mode){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'rover-test-'));const config=JSON.parse(await fs.readFile(new URL('../config/default.json',import.meta.url)));config.osm=false;config.terrainCacheDir=path.join(dir,'terrain-cache');config.savedLocationsDir=path.join(dir,'saved-locations');config.httpPort=22000+Math.floor(Math.random()*10000);config.udpPort=32000+Math.floor(Math.random()*10000);config.timeoutMs=150;if(mode==='mission-planner')config.mavlink.port=42000+Math.floor(Math.random()*10000);else config.mavlink=null;await fs.writeFile(path.join(dir,'config.json'),JSON.stringify(config));
- const proc=spawn(process.execPath,['src/server.js',...(mode==='mission-planner'?['--mission-planner']:mode==='location-picker'?['--location-picker']:mode==='standalone-picker'?['--standalone','--location-picker']:['--flat']),'--config',path.join(dir,'config.json'),...(mode==='standalone'?['--standalone']:[])],{cwd:new URL('..',import.meta.url),stdio:['ignore','pipe','pipe']});let logs='';proc.stdout.on('data',v=>logs+=v);proc.stderr.on('data',v=>logs+=v);
+ let proc,logs='';
  const url=`http://127.0.0.1:${config.httpPort}`;
  const state=async()=>{const r=await fetch(url+'/api/state');return r.json();};
- for(let i=0;i<100;i++){if(proc.exitCode!==null)throw Error(logs);try{await state();break;}catch{await delay(30);}}
+ const start=async selectedMode=>{
+  proc=spawn(process.execPath,['src/server.js',...(selectedMode==='mission-planner'?['--mission-planner']:selectedMode==='location-picker'?['--location-picker']:selectedMode==='standalone-picker'?['--standalone','--location-picker']:['--flat']),'--config',path.join(dir,'config.json'),...(selectedMode==='standalone'?['--standalone']:[])],{cwd:new URL('..',import.meta.url),stdio:['ignore','pipe','pipe']});
+  proc.stdout.on('data',v=>logs+=v);proc.stderr.on('data',v=>logs+=v);
+  for(let i=0;i<100;i++){if(proc.exitCode!==null)throw Error(logs);try{await state();return;}catch{await delay(30);}}
+  throw Error(logs);
+ };
+ const stop=async()=>{if(proc.exitCode===null&&proc.signalCode===null){proc.kill();await once(proc,'exit');}};
+ await start(mode);
  const socket=async()=>{const w=new WebSocket(url.replace('http:','ws:'),{origin:url});await once(w,'open');return w;};
- return {config,url,state,socket,async close(){proc.kill();await once(proc,'exit');await fs.rm(dir,{recursive:true,force:true});}};
+ return {config,url,state,socket,async restart(nextMode=mode){await stop();await start(nextMode);},async close(){await stop();await fs.rm(dir,{recursive:true,force:true});}};
 }
+test('the last loaded vehicle and exact map start restore across a backend restart',async()=>{
+ const s=await launch('standalone-picker');let ws;
+ const waitFor=async predicate=>{
+  let state;
+  for(let i=0;i<100;i++){state=await s.state();if(predicate(state))return state;await delay(25);}
+  assert.fail(JSON.stringify(state));
+ };
+ try{
+  ws=await s.socket();
+  ws.send(JSON.stringify({type:'selectVehicle',id:'yk4061'}));
+  await waitFor(s=>s.selectedVehicle==='yk4061'&&s.vehicleStatus.status==='ready');
+  const {lat,lon}=findLocation('stryiskyi-park');
+  ws.send(JSON.stringify({type:'selectLocation',id:'map',lat,lon}));
+  await waitFor(s=>s.startTerrain.status==='ready'&&s.running);
+  ws.terminate();
+  await s.restart();
+  const restored=await waitFor(s=>s.startTerrain.status==='ready'&&s.running);
+  assert.equal(restored.selectedVehicle,'yk4061');
+  assert.equal(restored.selectedLocation,'map');assert.equal(restored.home.lat,lat);assert.equal(restored.home.lon,lon);
+  await s.restart('location-picker');
+  const held=await s.state();
+  assert.equal(held.selectedVehicle,'yk4061');
+  assert.equal(held.startTerrain.status,'selecting');assert.equal(held.running,false);
+  ws=new WebSocket(s.url.replace('http:','ws:'),{origin:s.url});
+  const [buffer]=await once(ws,'message');
+  const {suggestedLocation}=JSON.parse(buffer);
+  assert.deepEqual([suggestedLocation.id,suggestedLocation.lat,suggestedLocation.lon],['map',lat,lon]);
+ }finally{ws?.terminate();await s.close();}
+});
 test('standalone neutral tab releases ownership; disconnect clears driving',async()=>{
  const s=await launch('standalone');let a,b;
  try{a=await s.socket();b=await s.socket();a.send(JSON.stringify({type:'keys',steering:0,throttle:0}));await delay(20);b.send(JSON.stringify({type:'keys',steering:0,throttle:1}));await delay(70);assert.equal((await s.state()).inputs.throttle,1);a.send(JSON.stringify({type:'keys',steering:0,throttle:0}));await delay(30);assert.equal((await s.state()).inputs.throttle,1);b.close();await delay(50);assert.equal((await s.state()).inputs.throttle,0);}finally{a?.terminate();b?.terminate();await s.close();}

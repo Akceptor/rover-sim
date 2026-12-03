@@ -18,6 +18,7 @@ import {cameraAim} from './camera.js';
 import {LiveWeather} from './weather.js';
 import {resolvePreferences} from './weather-controls-model.js';
 import {loadStartTerrain} from './start-terrain.js';
+import {StartupSelectionStore} from './startup-selection.js';
 import {loadOsmOverlay} from './osm-cache.js';
 import {OsmSettingsStore} from './osm-settings.js';
 import {settingsFromConfig,resolveOsmEndpoint} from './osm-settings-model.js';
@@ -31,22 +32,29 @@ import {mapData,mapPosition} from './map-data.js';
 import {VideoRelay} from './video.js';
 import {missionPlannerCommand,vehicleDefaults,vehicleCalibrationText,vehicleServoParameters} from './launcher.js';
 const args=process.argv.slice(2),configIndex=args.indexOf('--config');
-let config=loadConfig(configIndex>=0?args[configIndex+1]:undefined);
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const configPath=configIndex>=0?args[configIndex+1]:path.join(root,'config/default.json');
+const log=(event,data={})=>console.log(JSON.stringify({time:new Date().toISOString(),event,...data}));
+let config=loadConfig(configPath);
 const initialConfig=config;
 let choices=vehicleChoices(config);
-let vehicleRevision=0,selectedVehicle=config.vehicle.id,vehicleStatus={status:'ready',message:`${config.vehicle.name} ready`},vehicleTransition=0,verifyVehicle=false,vehicleAutoStart=false;
 const managedSitl=args.includes('--managed-sitl');
 const externalStart=args.includes('--mission-planner'),locationPicker=args.includes('--location-picker'),pendingLocation=externalStart||locationPicker;
 if(locationPicker&&(externalStart||args.includes('--flat')||args.includes('--playground')))throw Error('Location picker cannot be combined with mission-planner/flat/playground');
 if(externalStart&&(args.includes('--standalone')||args.includes('--flat')||args.includes('--playground')||!config.mavlink))throw Error('--mission-planner needs MAVLink telemetry and cannot be combined with standalone/flat/playground');
 const mode=args.includes('--standalone')?'standalone':'sitl';
+const startupSelection=new StartupSelectionStore(configPath,error=>log('startup-selection-error',{message:error.message}));
+const remembered=await startupSelection.load();
+if(pendingLocation&&remembered.vehicle&&choices.some(choice=>choice.id===remembered.vehicle)&&remembered.vehicle!==config.vehicle.id){
+ if(remembered.vehicle!=='custom')config=resolveVehicleConfig(config,remembered.vehicle);
+}
+let vehicleRevision=0,selectedVehicle=config.vehicle.id,vehicleStatus={status:'ready',message:`${config.vehicle.name} ready`},vehicleTransition=0,verifyVehicle=false,vehicleAutoStart=false;
 let environment=loadEnvironment(pendingLocation?{...config,terrain:null}:config,configIndex>=0?args[configIndex+1]:undefined,{flat:pendingLocation||args.includes('--flat'),playground:args.includes('--playground')});
 let overlay=null,overlayMesh=null,worldRevision=0,worldStarted=false,autoStartRevision=null,waterSettings=config.osm?.water;
 let osmStatus={status:environment.terrain&&config.osm!==false?'loading':'disabled',hold:true};
 let physics=await Physics.create(config.vehicle,!pendingLocation&&!args.includes('--flat'),environment.terrain);
 const session=new Session(physics,config);
 let weather=new LiveWeather(environment.home,{timeZone:environment.timeZone});if(!pendingLocation)weather.start();
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const defaultsIndex=args.indexOf('--mission-planner-defaults');
 const baseDefaults=defaultsIndex>=0?args[defaultsIndex+1]:path.join(root,'config/rover.parm');
 async function startupDefaults(settings){
@@ -57,8 +65,7 @@ async function startupDefaults(settings){
 }
 let selectedDefaults=await startupDefaults(config);
 let plannerCommand=externalStart?missionPlannerCommand(config,selectedDefaults):null;
-const log=(event,data={})=>console.log(JSON.stringify({time:new Date().toISOString(),event,...data}));
-const osmSettingsStore=new OsmSettingsStore(configIndex>=0?args[configIndex+1]:path.join(root,'config/default.json'));
+const osmSettingsStore=new OsmSettingsStore(configPath);
 let osmPreferences=settingsFromConfig(config.osm),osmSettingsError=null,osmSettingsSaving=false;
 try{osmPreferences=await osmSettingsStore.load()??osmPreferences;}catch(error){osmSettingsError=`Saved OSM settings could not be loaded: ${error.message}`;log('osm-settings-error',{message:error.message});}
 let resolvedTerrain,resolvedPreferences,resolvedOsm,resolvedBounds;
@@ -68,6 +75,15 @@ let favoriteOperations=Promise.resolve(),loadedFavorite=null,overlayDefaultHeigh
 let selectedLocation=externalStart?'custom':null,selectedMapLocation=null;
 let worldMap=mapData(environment.terrain,null,environment.home);
 const selectedPreset=id=>id==='map'&&selectedMapLocation?selectedMapLocation:id?.startsWith('saved:')?(favorites.find(p=>p.id===id)??(loadedFavorite?.id===id?loadedFavorite:null)??{id,name:'Saved location unavailable',favorite:true}):findLocation(id);
+function rememberedLocation(){
+ const location=remembered.location;
+ if(location?.id==='map'){
+  try{return createMapLocation(location.lat,location.lon);}
+  catch(error){log('startup-selection-error',{message:error.message});return null;}
+ }
+ return [...locationPresets,...favorites].find(p=>p.id===location?.id)??null;
+}
+const startupLocation=rememberedLocation();
 let startTerrain=locationPicker?{status:'selecting',message:'Choose a starting location below'}:externalStart?{status:'waiting',message:'Waiting for Mission Planner start coordinates and disarmed telemetry'}:null;
 const terrainAbort=new AbortController();
 const telemetry=new HeartbeatTelemetry(config.mavlink??{});
@@ -213,9 +229,13 @@ function snapshot(){const state=physics.state();return {type:'state',mode,runnin
 const broadcast=setInterval(()=>{const msg=JSON.stringify(snapshot());for(const ws of wss.clients)if(ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<65536)ws.send(msg);},50);
 wss.on('error',e=>{log('websocket-error',{message:e.message});process.exitCode=1;});
 server.on('error',e=>{log('http-error',{message:e.message});process.exitCode=1;shutdown();});
-server.listen(config.httpPort,config.httpHost,()=>{log('ready',{url:`http://${config.httpHost}:${config.httpPort}`,mode});if(environment.terrain&&osmStatus.status==='loading')void loadInitialOverlay();});
+server.listen(config.httpPort,config.httpHost,()=>{
+ log('ready',{url:`http://${config.httpHost}:${config.httpPort}`,mode});
+ if(environment.terrain&&osmStatus.status==='loading')void loadInitialOverlay();
+ else if(locationPicker&&mode==='standalone'&&startupLocation)void restoreStartupLocation();
+});
 let shuttingDown=false;
-function initialState(){return {type:'init',environmentPreferences,osmSettings:osmSettingsSnapshot(),mode,config,favorites,worldRevision,vehicles:choices,selectedVehicle,vehicleRevision,vehicleStatus,missionPlannerCommand:plannerCommand,locations:externalStart?[...locationPresets,{id:'custom',name:'Custom · Mission Planner',description:'Fetch terrain at Mission Planner’s selected start'},{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:locationPicker?[...locationPresets,{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:[],selectedLocation,mapSelection:selectedMapLocation,map:worldMap,locationMode:externalStart?'mission-planner':locationPicker?'launcher':null,world:environment.world,terrain:environment.terrain,overlay:overlayMesh?{buildings:overlayMesh.buildings.map(({prisms,...b})=>b),roads:overlayMesh.roads,streets:overlayMesh.streets,landcover:overlayMesh.landcover,grass:overlayMesh.grass,trees:overlayMesh.trees,barriers:overlayMesh.barriers,barrierFeatures:overlay?.barriers??[],water:{...overlayMesh.water,legacyMapping:overlay?.water===undefined&&!!overlay?.landcover?.some(a=>a.kind==='water')},waterFeatureCount:overlay?.water?.length??0,waterSettings:physics.waterSettings}:null};}
+function initialState(){return {type:'init',environmentPreferences,osmSettings:osmSettingsSnapshot(),mode,config,favorites,worldRevision,vehicles:choices,selectedVehicle,vehicleRevision,vehicleStatus,missionPlannerCommand:plannerCommand,locations:externalStart?[...locationPresets,{id:'custom',name:'Custom · Mission Planner',description:'Fetch terrain at Mission Planner’s selected start'},{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:locationPicker?[...locationPresets,{id:'map',name:'Custom · browser map',description:'Click the map, then Load location'}]:[],selectedLocation,suggestedLocation:startTerrain?.status==='selecting'||externalStart&&worldRevision===0?startupLocation:null,mapSelection:selectedMapLocation,map:worldMap,locationMode:externalStart?'mission-planner':locationPicker?'launcher':null,world:environment.world,terrain:environment.terrain,overlay:overlayMesh?{buildings:overlayMesh.buildings.map(({prisms,...b})=>b),roads:overlayMesh.roads,streets:overlayMesh.streets,landcover:overlayMesh.landcover,grass:overlayMesh.grass,trees:overlayMesh.trees,barriers:overlayMesh.barriers,barrierFeatures:overlay?.barriers??[],water:{...overlayMesh.water,legacyMapping:overlay?.water===undefined&&!!overlay?.landcover?.some(a=>a.kind==='water')},waterFeatureCount:overlay?.water?.length??0,waterSettings:physics.waterSettings}:null};}
 async function selectVehicle(id){
  const transition=++vehicleTransition,revision=++worldRevision;
  running=false;session.running=false;keyboard={steering:0,throttle:0,time:0,owner:null};
@@ -229,6 +249,7 @@ async function selectVehicle(id){
   const activate=()=>{
    const old=physics;physics=replacement;config=next;session.physics=physics;session.config=config;
    selectedVehicle=id;vehicleRevision++;worldStarted=false;osmStatus=barrierStatus(osmStatus,overlayMesh?.barriers,next.vehicle);keyboard={steering:0,throttle:0,time:0,owner:null};old.free();
+   startupSelection.remember({vehicle:id});
    if(mode==='sitl'&&session.stats.packets>0){telemetry.clearParameters();beginVehicleVerification(false);}
    else vehicleStatus={status:'ready',message:`${config.vehicle.name} ready · start physics when ready`};
    broadcastWorld();
@@ -240,7 +261,11 @@ async function selectVehicle(id){
    session.stageVehicle(next,replacement,activate);
    vehicleStatus={status:'restart',pendingId:id,message:managedSitl?'Restarting SITL with selected vehicle defaults; saved parameters are preserved.':'Stop SITL, copy the updated command into Mission Planner, then start Rover. Saved parameters retain precedence; conflicting settings will hold physics.'};
    broadcastWorld();
-  }else{selectedDefaults=defaults;plannerCommand=externalStart?missionPlannerCommand(next,defaults):null;activate();}
+  }else{
+   await startupSelection.remember({vehicle:id});
+   if(shuttingDown||transition!==vehicleTransition||revision!==worldRevision){replacement.free();return;}
+   selectedDefaults=defaults;plannerCommand=externalStart?missionPlannerCommand(next,defaults):null;activate();
+  }
  }catch(error){if(!shuttingDown&&transition===vehicleTransition){vehicleStatus={status:'error',message:`Vehicle load failed: ${error.message}`};broadcastWorld();}}
 }
 function beginVehicleVerification(autoStart){
@@ -319,14 +344,21 @@ function reportTerrainStage(revision,stage,details={}){
   startTerrain={...startTerrain,...details,stage};
  }
 }
-async function loadPreset(preset){
+async function restoreStartupLocation(){
+ if(startupLocation.favorite){await loadPreset(startupLocation);return;}
+ try{
+  const cached=await loadStartTerrain(startupLocation,{cacheDir:config.terrainCacheDir,signal:terrainAbort.signal,cachedOnly:true});
+  if(cached&&!shuttingDown&&worldRevision===0&&startTerrain.status==='selecting')await loadPreset(startupLocation,cached);
+ }catch(error){if(!shuttingDown)log('startup-selection-error',{message:error.message});}
+}
+async function loadPreset(preset,cachedTerrain=null){
  const revision=++worldRevision;
  if(preset.id==='map')selectedMapLocation=preset;
  selectedLocation=preset.id;running=false;session.running=false;keyboard={steering:0,throttle:0,time:0,owner:null};
  startTerrain={status:'loading',stage:'cache',message:`Loading ${preset.name}`,home:preset};
  try{
   const saved=preset.favorite?await savedLocations.read(preset.id):null;
-  const {terrain,cached}=saved?{terrain:saved.terrain,cached:true}:await loadStartTerrain(preset,{cacheDir:config.terrainCacheDir,signal:terrainAbort.signal,onStage:stage=>reportTerrainStage(revision,stage)});
+  const {terrain,cached}=saved?{terrain:saved.terrain,cached:true}:cachedTerrain??await loadStartTerrain(preset,{cacheDir:config.terrainCacheDir,signal:terrainAbort.signal,onStage:stage=>reportTerrainStage(revision,stage)});
   if(shuttingDown||revision!==worldRevision)return;
   if(locationPicker&&mode==='sitl'&&sitlActive())throw Error('SITL connected before selection finished. Stop it before retrying.');
   if(externalStart&&sitlActive()&&telemetry.snapshot(performance.now()).armed!==false)throw Error('Disarm SITL before retrying the location selection.');
@@ -345,6 +377,8 @@ async function loadPreset(preset){
   environment={terrain,world:terrainObjects(terrain,overlay,overlayMesh?.water),home:terrain.home,timeZone};
   worldMap=mapData(terrain,overlay,environment.home,overlayMesh?.water);
   weather.close();weather=new LiveWeather(terrain.home,{timeZone});weather.start();
+  await startupSelection.remember({vehicle:selectedVehicle,location:preset.id==='map'?{id:'map',lat:preset.lat,lon:preset.lon}:{id:preset.id}});
+  if(shuttingDown||revision!==worldRevision)return;
   startTerrain={status:'ready',message:`${preset.name} ready · ${preset.reliefM??Math.round(Math.max(...terrain.heights)-Math.min(...terrain.heights))} m elevation range`,home:terrain.home,cached,imagery:!!terrain.colors};
   if(externalStart){
    if(session.stats.packets>0){
@@ -354,6 +388,7 @@ async function loadPreset(preset){
   }
   autoStartRevision=revision;
   startReadyWorld();
+  startupSelection.remember({vehicle:selectedVehicle,location:preset.id==='map'?{id:'map',lat:preset.lat,lon:preset.lon}:{id:preset.id}});
   const init=JSON.stringify(initialState());for(const ws of wss.clients)if(ws.readyState===WebSocket.OPEN)ws.send(init);
   log('location-selected',{id:preset.id,home:terrain.home,cached});
  }catch(error){if(!shuttingDown&&revision===worldRevision)startTerrain={...startTerrain,status:'error',message:`Location load failed: ${terrainFailureReason(error)}. Use Retry terrain.`,home:preset};}
@@ -384,6 +419,7 @@ async function loadPickedStart(){
   startTerrain={status:'ready',message:'Terrain ready',home,cached,imagery:!!terrain.colors};
   autoStartRevision=revision;
   startReadyWorld();
+  startupSelection.remember({vehicle:selectedVehicle,location:{id:'map',lat:home.lat,lon:home.lon}});
   const init=JSON.stringify(initialState());for(const ws of wss.clients)if(ws.readyState===WebSocket.OPEN)ws.send(init);
   log('terrain-start-ready',{home,cached});
  }catch(error){if(!shuttingDown&&revision===worldRevision){

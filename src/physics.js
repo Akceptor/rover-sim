@@ -1,6 +1,6 @@
 import R from '@dimforge/rapier3d-compat';
 import {resolveVehicle} from './vehicles.js';
-import {driveStep,demand,trackDemands,axleForces} from './drivetrain.js';
+import {driveStep,demand,trackDemands,openAxleForces,stepLockedAxle} from './drivetrain.js';
 import {playground} from './world.js';
 import {validateTerrain,terrainMesh,terrainObjects} from './terrain.js';
 import {ned,rotate,sensors} from './frames.js';
@@ -60,6 +60,7 @@ export class Physics {
     for(const box of c.collisionBoxes)this.world.createCollider(R.ColliderDesc.cuboid(...box.size.map(x=>x/2)).setTranslation(...box.position).setMass(0).setFriction(.5),this.body);
     this.applyMass();
     this.wheelPositions=[];this.wheelGroups=[];this.trackStates=[];
+    this.lockedAxles=[{speed:0,rotation:0},{speed:0,rotation:0}];
     if(c.drivetrain==='wheeled'){
       this.car=this.world.createVehicleController(this.body);this.car.indexUpAxis=1;this.car.setIndexForwardAxis=0;
       const offsets=c.contactModel==='multi-ray'?[-c.wheelRadius*.55,0,c.wheelRadius*.55]:[0];
@@ -158,7 +159,7 @@ export class Physics {
     for(const track of this.trackStates){track.contacts=[];track.speed=0;}
     return true;
   }
-  reset(){this.waterFailure=null;this.waterEncounter=null;this.waterHazard=null;this.waterEntry=null;this.body.setGravityScale(1,true);for(let i=0;i<this.body.numColliders();i++)this.body.collider(i).setSensor(false);this.body.setTranslation({x:0,y:this.spawnHeight(),z:0},true);this.body.setRotation({x:0,y:0,z:0,w:1},true);this.body.setLinvel({x:0,y:0,z:0},true);this.body.setAngvel({x:0,y:0,z:0},true);this.body.resetForces(true);this.body.resetTorques(true);this.acc={x:0,y:0,z:0};this.sensorVelocity={x:0,y:0,z:0};this.time=0;this.steerAngle=0;this.drives=this.drives.map(neutralDrive);this.inputs={throttle:0,steering:0,left:0,right:0};for(const t of this.trackStates){t.distance=0;t.rotation=0;t.speed=0;t.contacts=[];}}
+  reset(){this.waterFailure=null;this.waterEncounter=null;this.waterHazard=null;this.waterEntry=null;this.body.setGravityScale(1,true);for(let i=0;i<this.body.numColliders();i++)this.body.collider(i).setSensor(false);this.body.setTranslation({x:0,y:this.spawnHeight(),z:0},true);this.body.setRotation({x:0,y:0,z:0,w:1},true);this.body.setLinvel({x:0,y:0,z:0},true);this.body.setAngvel({x:0,y:0,z:0},true);this.body.resetForces(true);this.body.resetTorques(true);this.acc={x:0,y:0,z:0};this.sensorVelocity={x:0,y:0,z:0};this.time=0;this.steerAngle=0;this.drives=this.drives.map(neutralDrive);this.inputs={throttle:0,steering:0,left:0,right:0};for(const axle of this.lockedAxles){axle.speed=0;axle.rotation=0;}for(const t of this.trackStates){t.distance=0;t.rotation=0;t.speed=0;t.contacts=[];}}
   step(dt,throttle,steering,tracks){
     if(!Number.isFinite(dt)||dt<=0||dt>.1)throw Error('invalid physics timestep');
     const start=this.body.translation(),oldVelocity=this.sensorVelocity;
@@ -185,7 +186,6 @@ export class Physics {
     const taper=Math.max(0,1-Math.max(0,speed*Math.sign(drive.value))/c.maxSpeed);
     const com=this.body.worldCom(),m=this.body.mass(),nc=this.wheelGroups.flat().filter(i=>this.car.wheelIsInContact(i)).length;
     const L=c.wheelbase,T=c.track,target=-steering*c.maxSteer,d=this.steerAngle=this.steerAngle+clamp(target-this.steerAngle,-c.steerRate*h,c.steerRate*h);
-    const loads=this.wheelGroups.map(group=>group.map(i=>this.car.wheelIsInContact(i)?Math.max(0,this.car.wheelSuspensionForce(i)??0):0));
     const origin=this.body.translation(),reach=Math.hypot(c.length,c.width,c.height)+c.suspension+c.wheelRadius+t.travel;
     const details=this.wheelDetails;
     const materials=Array.from({length:this.car.numWheels()},(_,i)=>{
@@ -196,9 +196,19 @@ export class Physics {
       details[i]=this.contactDetail(at,collider,material);
       return material;
     });
-    const budget=loads.map((l,g)=>l.reduce((sum,load,j)=>sum+load*t.grip*materials[this.wheelGroups[g][j]].grip,0)),total=drive.value*c.engineForce*taper;
-    const wheelForce=[...axleForces(total*c.torqueSplit,[budget[0],budget[1]],c.diff.front),...axleForces(total*(1-c.torqueSplit),[budget[2],budget[3]],c.diff.rear)];
+    const total=drive.value*c.engineForce*taper;
+    const axleModes=[c.diff.front,c.diff.rear],shares=[c.torqueSplit,1-c.torqueSplit];
+    const lockedContacts=[[],[]];
+    const wheelForce=axleModes.flatMap((mode,i)=>{
+      if(mode==='locked')return [0,0];
+      const available=this.wheelGroups.slice(i*2,i*2+2).map(group=>group.reduce((sum,j)=>{
+        const load=this.car.wheelIsInContact(j)?Math.max(0,this.car.wheelSuspensionForce(j)??0):0;
+        return sum+load*t.grip*materials[j].grip;
+      },0));
+      return openAxleForces(total*shares[i],available);
+    });
     for(let g=0;g<4;g++){
+      const axleIndex=Math.floor(g/2),locked=axleModes[axleIndex]==='locked';
       const inner=(d<0)===(g===1),ack=d===0?0:Math.sign(d)*Math.atan2(L,L/Math.tan(Math.abs(d))+(inner?-T/2:T/2)),angle=g<2?d+c.ackermannFactor*(ack-d):0;
       const rays=this.wheelGroups[g].filter(i=>this.car.wheelIsInContact(i)).length;
       for(const i of this.wheelGroups[g]){
@@ -217,11 +227,32 @@ export class Physics {
         let F=-lat*t.sideGrip*m/(nc*h);engine=requested;
         const avail=load*grip,mag=Math.hypot(engine,F);
         if(mag>avail){const k=avail/mag;engine*=k;F*=k;}
+        if(locked){
+          const direction=normalize(cross(nrm,axle));
+          lockedContacts[axleIndex].push({index:i,speed:dot(this.body.velocityAtPoint(at),direction),capacity:Math.sqrt(Math.max(0,avail*avail-F*F))});
+        }
         this.body.addForceAtPoint(scale(axle,F),lift,true);
       }
-      this.car.setWheelEngineForce(i,engine);
-      this.car.setWheelBrake(i,c.brakeImpulse*drive.brake*(h/.005)/n);
+      if(!locked||!contact)this.car.setWheelEngineForce(i,engine);
+      this.car.setWheelBrake(i,locked?0:c.brakeImpulse*drive.brake*(h/.005)/n);
       }
+    }
+    for(let i=0;i<2;i++){
+      const axle=this.lockedAxles[i];
+      if(axleModes[i]==='open'){
+        const group=this.wheelGroups[i*2];
+        axle.rotation=this.car.wheelRotation(group[Math.floor(group.length/2)])??0;
+        axle.speed=speed;
+        continue;
+      }
+      const contacts=lockedContacts[i];
+      const result=stepLockedAxle(axle.speed,contacts,{
+        motor:drive.value*c.engineForce*shares[i],brake:2*c.brakeImpulse*drive.brake/.005,
+        limit:c.maxSpeed,mass:c.mass*.035,dt:h,
+      });
+      axle.speed=result.speed;
+      axle.rotation-=axle.speed*h/c.wheelRadius;
+      for(const [j,{index}] of contacts.entries())this.car.setWheelEngineForce(index,result.forces[j]);
     }
     // Rolling loss acts through contacts, never as an airborne body drag force.
     const contacts=Array.from({length:this.car.numWheels()},(_,i)=>i).filter(i=>this.car.wheelIsInContact(i));
@@ -275,7 +306,11 @@ export class Physics {
   state(){
     const position=this.body.translation(),rotation=this.body.rotation(),velocity=this.body.linvel();
     const s=sensors(rotation,this.body.angvel(),this.acc);const f=rotate(rotation,{x:1,y:0,z:0});
-    const wheels=this.wheelPositions.map((p,g)=>{const group=this.wheelGroups[g],i=group[Math.floor(group.length/2)];return {...p,y:-(this.car.wheelSuspensionLength(i)??this.c.suspension),rotation:this.car.wheelRotation(i)??0,steering:this.car.wheelSteering(i)??0,contact:group.some(j=>this.car.wheelIsInContact(j)),normalForce:group.reduce((sum,j)=>sum+(this.car.wheelSuspensionForce(j)??0),0)};});
+    const wheels=this.wheelPositions.map((p,g)=>{
+      const group=this.wheelGroups[g],i=group[Math.floor(group.length/2)];
+      const rotation=this.c.diff[g<2?'front':'rear']==='locked'?this.lockedAxles[Math.floor(g/2)].rotation:this.car.wheelRotation(i)??0;
+      return {...p,y:-(this.car.wheelSuspensionLength(i)??this.c.suspension),rotation,steering:this.car.wheelSteering(i)??0,contact:group.some(j=>this.car.wheelIsInContact(j)),normalForce:group.reduce((sum,j)=>sum+(this.car.wheelSuspensionForce(j)??0),0)};
+    });
     const groundContacts=[];
     if(!this.waterFailure&&this.car&&this.terrainCollider)for(const group of this.wheelGroups){
       const i=[group[Math.floor(group.length/2)],...group].find(j=>{
