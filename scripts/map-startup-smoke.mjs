@@ -6,13 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ProcessGroup} from '../src/process-group.js';
+import {locationPresets} from '../src/locations.js';
 
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'rover-map-startup-'));let browser,group;
 try{
- const config=JSON.parse(await fs.readFile('config/default.json'));config.savedLocationsDir=path.join(temp,'saved-locations');config.httpPort=8108;config.udpPort=9015;config.mavlink.port=14573;config.terrain=null;config.osm=false;
+ const smokeOnly=process.argv.includes('--smoke-only');
+ const config=JSON.parse(await fs.readFile('config/default.json'));config.savedLocationsDir=path.join(temp,'saved-locations');config.httpPort=8108;config.udpPort=9015;config.mavlink.port=14573;config.terrain=null;config.osm=smokeOnly?{cacheDir:path.join(temp,'osm'),endpoint:'http://127.0.0.1:1',timeoutMs:100}:false;
  await fs.writeFile(path.join(temp,'config.json'),JSON.stringify(config));
  const url='http://127.0.0.1:8108';
- const smokeOnly=process.argv.includes('--smoke-only');
  const channel=process.argv.includes('--chromium')?'chromium':'chrome';
  browser=await chromium.launch({channel,headless:true});
  const failures=[];
@@ -41,18 +42,23 @@ try{
    for(let i=0;i<100;i++){try{await fetch(url+'/api/state');break;}catch{}await delay(50);}
    await page.goto(url);
    await page.waitForFunction(()=>document.querySelector('#connection').textContent==='Standalone physics active',null,{timeout:5000});
-   await page.waitForFunction(()=>document.querySelectorAll('#locationSelect option').length===6);
+   await page.waitForFunction(count=>document.querySelectorAll('#locationSelect option').length===count,locationPresets.length+1);
    await page.waitForFunction(()=>document.querySelector('#startupStatus').textContent.includes('Choose a start'));
-   await page.selectOption('#locationSelect','kyiv');await page.locator('#loadLocation').click();
+   await page.selectOption('#locationSelect',smokeOnly?'stryiskyi-park':'kyiv');await page.locator('#loadLocation').click();
    await page.waitForFunction(()=>document.querySelector('#startTerrainStatus').textContent.includes('ready'));
    assert.notEqual(await page.locator('#landscape').textContent(),'Loading landscape');
-   assert.match(await page.locator('#landscape').textContent(),/960 m/);
+   assert.match(await page.locator('#landscape').textContent(),smokeOnly?/320 m/:/960 m/);
    await page.getByRole('button',{name:'Stop physics',exact:true}).waitFor();
    await page.waitForFunction(()=>Number(document.querySelector('#time').textContent)>0);
    await page.waitForFunction(()=>document.querySelector('#startupStatus').textContent==='Physics running.');
    assert.match(await page.locator('#startupDetails').textContent(),/Terrain from bundled or cached data.*Satellite imagery/);
    if(smokeOnly){
     const state=()=>fetch(url+'/api/state').then(r=>r.json());
+    assert.equal((await state()).osm.status,'ready');
+    assert.ok(await page.evaluate(async()=>{
+     const {fpvOutput}=await import('/app.js');
+     return !!(fpvOutput.scene.getObjectByName('instanced-stair-tread')&&fpvOutput.scene.getObjectByName('instanced-bench-seat'));
+    }));
     const readCoordinates=()=>page.locator('#roverCoordinates').textContent();
     const startCoordinates=await readCoordinates(),{mapPosition:startPoint,position:before}=await state();
     const coordinateValues=startCoordinates.match(/-?\d+\.\d{7}/g)?.map(Number);

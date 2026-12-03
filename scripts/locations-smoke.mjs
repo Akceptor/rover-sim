@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ProcessGroup} from '../src/process-group.js';
-import {findLocation} from '../src/locations.js';
+import {findLocation,locationPresets} from '../src/locations.js';
 const lima=findLocation('lima');
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'rover-locations-'));let logs='';
 const group=new ProcessGroup({log:line=>{logs+=line+'\n';}});
@@ -18,7 +18,7 @@ try{
  assert.equal(initial?.startTerrain.status,'selecting',logs);assert.equal(initial.connected,false);assert.equal(initial.running,false);
  browser=await chromium.launch({channel:'chrome',headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(url);await page.waitForFunction(()=>document.querySelector('#locationPicker').hidden===false);
- assert.equal(await page.locator('#locationSelect option').count(),6);assert.match(await page.locator('#locationSelect').textContent(),/Kyiv.*Lviv.*Lima.*Cusco.*Andes/);
+ assert.equal(await page.locator('#locationSelect option').count(),locationPresets.length+1);assert.match(await page.locator('#locationSelect').textContent(),/Kyiv.*Lviv.*Stryiskyi Park.*Lima.*Cusco.*Andes/);
  await page.selectOption('#locationSelect','lima');assert.match(await page.locator('#locationHint').textContent(),new RegExp(`${lima.reliefM} m.*bundled offline`));
  await page.getByRole('button',{name:'Load location',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#startTerrainStatus').textContent.includes('Lima')&&document.querySelector('#locationSelect').disabled);
@@ -29,6 +29,6 @@ try{
  await delay(600);assert.ok((await state()).wheels.every(w=>w.contact));
  await page.getByRole('button',{name:'Chase',exact:true}).click();await delay(400);await page.screenshot({path:'docs/locations.png'});
  await page.setViewportSize({width:390,height:844});await delay(100);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- assert.deepEqual(errors,[]);console.log('Location picker: five bundled presets, Lima selection, actual native SITL home, timezone, wheel contacts and narrow layout passed');
+ assert.deepEqual(errors,[]);console.log('Location picker: bundled presets, Lima selection, actual native SITL home, timezone, wheel contacts and narrow layout passed');
 }catch(error){console.error(logs);throw error;}
 finally{await browser?.close();await group.stop();await fs.rm(temp,{recursive:true,force:true});}

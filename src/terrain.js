@@ -5,6 +5,7 @@ import {overlayOccupies} from './osm-footprints.js';
 import {terrainHeight} from './terrain-grid.js';
 import {fieldBales} from './field-scenery.js';
 import {wheelTerrain} from './wheel-terrain.js';
+import {furnitureObjects} from './osm-furniture.js';
 export {validateTerrain,terrainMesh,terrainHeight,terrainApproximationWarning} from './terrain-grid.js';
 export function terrainObjects(t,overlay=null,water=null){
  water??=overlay?prepareWater(overlay,t):null;const waterAt=createWaterIndex(water,t);
@@ -29,5 +30,5 @@ export function terrainObjects(t,overlay=null,water=null){
  const heightAt=(x,z)=>terrainHeight(t,x,z);
  const detail=wheelTerrain(half,heightAt,(x,z,r)=>overlayOccupies(overlay,x,z,r)||waterAt(x,z)
   ||waterAt(x-r,z)||waterAt(x+r,z)||waterAt(x,z-r)||waterAt(x,z+r));
- return [...mappedVegetation(t,overlay,cleared,heightAt,waterAt),...fieldBales(t,overlay,waterAt),...detail];
+ return [...mappedVegetation(t,overlay,cleared,heightAt,waterAt),...fieldBales(t,overlay,waterAt),...detail,...furnitureObjects(t,overlay?.furniture)];
 }

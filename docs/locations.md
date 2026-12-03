@@ -3,7 +3,7 @@
 ## Mission Planner mode: presets or Custom
 
 With `npm.cmd run sim -- --mission-planner`, the **Location** selector beside
-terrain status and **Retry terrain** offers all five offline presets plus
+terrain status and **Retry terrain** offers the offline presets plus
 **Custom · Mission Planner**. Choose an option and click **Load location**.
 
 Presets load their bundled terrain without downloading. The backend supplies
@@ -33,7 +33,7 @@ location**. The launcher waits for that choice before starting SITL with the
 selected terrain's latitude, longitude and elevation. Physics starts
 automatically when the world is ready. Drive through Mission Planner as usual.
 
-All five terrain patches and satellite colours are committed in `assets/terrain/`.
+All preset terrain patches and satellite colours are committed in `assets/terrain/`.
 The picker does not need a download or a populated runtime cache. Weather still
 uses its normal online lookup and offline fallback; the correct IANA timezone
 is bundled with every preset.
@@ -42,14 +42,20 @@ is bundled with every preset.
 | --- | --- | --- | --- |
 | Kyiv · Feofaniya | 50.3375, 30.475 | about 56 m | `feofaniya.json` |
 | Lviv · northern hills | 49.88, 24.055 | about 72 m | `lviv.json` |
+| Lviv · Stryiskyi Park steps | 49.82894, 24.027389 | about 40 m | `stryiskyi-park.json` |
 | Lima · Rímac hills | -12.0259746, -77.0282052 | about 120 m | `lima.json` |
 | Cusco · Andes | -13.485, -71.98 | about 185 m | `cusco.json` |
 | Andes · mountain ravine | -13.49, -72.01 | about 206 m | `andes.json` |
 
-These are measured max-minus-min mesh elevations, rounded to metres, within
-each 960 × 960 m patch. They indicate the variety of slopes; they are not promises
-that the small crawler can climb every slope. All maps have a small level spawn
-pad. The mountain presets have much steeper terrain than Kyiv/Lviv.
+Elevation ranges are measured across the mesh and rounded to metres. The park
+patch is 320 × 320 m and the other patches are 960 × 960 m. All maps have
+a small level spawn pad.
+
+At **Stryiskyi Park steps**, point about 7° right of the default heading and
+drive roughly 8 m to the top of the three-step flight. The nearest open bench
+is around 7 m behind spawn. The cockpit map marks both. The stairs use the
+mapped step count with inferred riser heights and a short upper approach to
+meet the elevation raster. [Mapped stairway](https://www.openstreetmap.org/way/948948309)
 
 ![Location picker and Lima terrain](locations.png)
 

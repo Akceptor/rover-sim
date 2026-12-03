@@ -80,10 +80,11 @@ function setup(m){
   world.userData.groundHalf=m.terrain?(m.terrain.size-1)*m.terrain.spacing/2:50;
   vehicleEffects=createVehicleEffects(world,{track:c.track,groundHeight});
   $('landscape').textContent=m.terrain?`${m.terrain.name} · ${(m.terrain.size-1)*m.terrain.spacing} m`:'100 × 100 m playground';
-  addOsmOverlay(world,m.overlay,m.terrain,graphicsProfile);$('osmAttribution').hidden=!hasOsmFeatures(m.overlay);
+  const mappedFeatures=hasOsmFeatures(m.overlay)||m.map?.benches?.length||m.map?.stairs?.length||m.map?.bridges?.length;
+  addOsmOverlay(world,m.overlay,m.terrain,graphicsProfile);$('osmAttribution').hidden=!mappedFeatures;
   $('waterLegend').hidden=!(m.overlay?.water?.features?.length||m.overlay?.waterFeatureCount||m.overlay?.water?.legacyMapping);$('waterLegend').textContent=`Water simulation · inferred levels · shallow ≤ ${Math.round((m.overlay?.waterSettings?.maxCrossingDepth??.2)*100)} cm · deep/unknown: sinks after 1 m from entry · seasonal water assumed wet${m.overlay?.water?.legacyMapping?' · Legacy water mapping (original tags unavailable)':''}`;
   const approximation=terrainApproximationWarning(m.terrain);$('terrainWarning').textContent=approximation;$('terrainWarning').hidden=!approximation;
-  $('terrainAttribution').textContent=m.terrain?.attribution??'';cameraVideo.attribution=[m.terrain?.attribution,hasOsmFeatures(m.overlay)?'© OpenStreetMap contributors · https://www.openstreetmap.org/copyright':null,'Weather: open-meteo.com (CC BY 4.0)'].filter(Boolean).join(' · ');
+  $('terrainAttribution').textContent=m.terrain?.attribution??'';cameraVideo.attribution=[m.terrain?.attribution,mappedFeatures?'© OpenStreetMap contributors · https://www.openstreetmap.org/copyright':null,'Weather: open-meteo.com (CC BY 4.0)'].filter(Boolean).join(' · ');
   const groundObj=m.world.find(o=>o.kind==='ground');if(groundObj){const ground=box(groundObj.size,groundObj.color,world);ground.name='playground-ground';ground.position.fromArray(groundObj.position);}
   addWorldObjects(world,m.world.filter(o=>o.kind!=='ground'),graphicsProfile);
   if(!m.terrain){scenery.decorate(world);

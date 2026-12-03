@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {locationPresets} from '../src/locations.js';
+import {findLocation,locationPresets} from '../src/locations.js';
+import {loadStartTerrain} from '../src/start-terrain.js';
 import {loadOsmOverlay} from '../src/osm-cache.js';
 import {overlayGeometry,overlayOccupies} from '../src/osm.js';
 import {Physics} from '../src/physics.js';
@@ -33,4 +34,30 @@ test('every existing preset has an attributed offline OSM snapshot matching its 
  }
  assert.deepEqual(await fs.readdir(dir),[],'bundled data does not need runtime cache writes');
  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
+test('the bundled park spawn gives the MN168 access to the downhill steps and an open bench',async()=>{
+ const offline=()=>assert.fail('the park preset attempted a download');
+ const {terrain}=await loadStartTerrain(findLocation('stryiskyi-park'),{importer:offline});
+ const {overlay,bundled}=await loadOsmOverlay(terrain,{cacheDir:path.join(os.tmpdir(),'rover-no-park-cache'),fetcher:offline});
+ assert.equal(bundled,true);
+ assert.ok(overlay.furniture.benches.some(b=>!b.back&&b.point[0]<-6&&b.point[0]>-8&&Math.abs(b.point[1])<.5));
+ const physics=await Physics.create('mn168',true,terrain,overlay);
+ try{
+  for(let i=0;i<1100;i++)physics.step(.01,i<50?0:-.65,0);
+  assert.ok(physics.state().position.x<-7.5,'MN168 passes beneath the open bench');
+  physics.reset();
+  const heading=7*Math.PI/180;
+  physics.body.setRotation({x:0,y:-Math.sin(heading/2),z:0,w:Math.cos(heading/2)},true);
+  let crest=0;
+  for(let i=0;i<1400;i++){
+   physics.step(.01,i<50?0:.65,0);
+   const {position,rotation}=physics.state();
+   assert.ok(1-2*(rotation.x**2+rotation.z**2)>.75,'crawler stays upright');
+   if(position.x>7&&position.x<8.2)crest=Math.max(crest,position.y);
+   if(position.x>10.1)break;
+  }
+  const {position}=physics.state();
+  assert.ok(position.x>10.1&&crest-position.y>.22,'MN168 clears the downhill flight');
+ }finally{physics.free();}
 });

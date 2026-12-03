@@ -7,6 +7,13 @@ OSM overlays load automatically on real terrain in standalone, normal SITL,
 location-picker and Mission Planner modes. No key or additional installation is
 required. The original playground and flat mode do not request OSM.
 
+Mapped benches, stairs, and footbridges appear on the cockpit map. Benches
+have open space between their supports. Stairs use mapped width, step count,
+and incline when available. Footbridges have solid decks, and mapped stairs
+that share an endpoint can meet the deck. Bench dimensions and elevations
+are approximate. For older offline snapshots, use **Save & retry OSM** and
+reload the location to pick up these features.
+
 For Mission Planner, run `npm.cmd run sim -- --mission-planner`, copy **Extra
 command line** from the browser, paste it into Mission Planner's Simulation tab,
 choose the start and launch Rover. **Custom · Mission Planner** uses exactly the

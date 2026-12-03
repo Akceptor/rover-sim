@@ -79,7 +79,7 @@ npm.cmd run sim -- --mission-planner
 4. In Mission Planner, set heading to **0**, leave **Wipe** unchecked, and click **Rover** to launch SITL with the extra arguments.
 5. Stay disarmed while the terrain loads. When the browser shows **Terrain ready** and physics is running, arm in Mission Planner.
 
-The five bundled terrain presets work offline. A custom location downloads terrain on the first visit and reuses the cached patch on subsequent visits to the same coordinates. If loading fails, click **Retry terrain** in the browser to try the same coordinates again. If both elevation sources lack coverage for the patch, choose another start.
+The bundled terrain presets work offline. Choose **Lviv · Stryiskyi Park steps** for a short downhill flight and benches near spawn. A custom location downloads terrain on the first visit and reuses the cached patch on subsequent visits to the same coordinates. If loading fails, click **Retry terrain** in the browser to try the same coordinates again. If both elevation sources lack coverage for the patch, choose another start.
 
 If SITL is already connected when you change the location in the browser, disarm and restart SITL from Mission Planner with the same extra command line.
 
@@ -106,15 +106,14 @@ The playground and imported maps add simulated wheel-scale stones, ribs and shal
 
 New OSM downloads also use mapped forests, scrub, grass, fields and trees to guide
 scenery, with shared collision/render placement and subtle land-cover tinting.
-Fields and water-designated areas stay open. All five bundled presets were
-refreshed on 2026-11-26; older saved/runtime snapshots retain fallback scenery.
+Fields and water-designated areas stay open. Older saved/runtime snapshots retain fallback scenery.
 See the [land-cover behavior and limits](docs/osm.md#vegetation-and-land-cover).
 
 Real terrain now loads mapped roads and flat-roof buildings automatically. Buildings have footprint colliders, including concave outlines and courtyard holes. Roads follow the terrain; wheels contact the terrain and mapped materials affect traction. Generated trees and rocks keep clear of mapped buildings and roads.
 
-The Mission Planner copy/paste workflow above is unchanged. OSM loads while physics is held. A timeout or server error leaves terrain usable and offers **Retry OSM**; after driving begins, retries are cached for the next world load. All five existing presets include OSM snapshots under **`assets/osm/`** and work offline in a fresh checkout. Custom overlays use **`.run/osm-cache/`**, independently of elevation and imagery. Set `"osm": false` in the backend config to disable overlays.
+The Mission Planner copy/paste workflow above is unchanged. OSM loads while physics is held. A timeout or server error leaves terrain usable and offers **Retry OSM**; after driving begins, retries are cached for the next world load. All bundled presets include OSM snapshots under **`assets/osm/`** and work offline in a fresh checkout. Custom overlays use **`.run/osm-cache/`**, independently of elevation and imagery. Set `"osm": false` in the backend config to disable overlays.
 
-Data is **[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)** under **ODbL**; processed caches are derived OSM databases. Buildings have varied plaster, brick and concrete facades, windows, decorative doors and textured flat roofs; heights remain approximate. Newly downloaded road surface tags control material colours, grip, rolling resistance, dust and ground marks for wheeled and tracked vehicles. Older saved/runtime snapshots retain their baseline physics and paved/unpaved classification. Bridges, tunnels and motorways are skipped; roads do not grade the terrain. Cusco has roads but no mapped buildings in its snapshot. See [setup, configuration, offline behavior, license and limits](docs/osm.md) and the [resumable enhancement roadmap](docs/osm-roadmap.md).
+Data is **[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)** under **ODbL**; processed caches are derived OSM databases. Buildings have varied plaster, brick and concrete facades, windows, decorative doors and textured flat roofs; heights remain approximate. Newly downloaded road surface tags control material colours, grip, rolling resistance, dust and ground marks for wheeled and tracked vehicles. Older saved/runtime snapshots retain their baseline physics and paved/unpaved classification. Benches, stairs and footbridges have their own collision geometry. The road layer skips bridges, tunnels and motorways and follows the original terrain grade. Cusco has roads but no mapped buildings in its snapshot. See [setup, configuration, offline behavior, license and limits](docs/osm.md) and the [resumable enhancement roadmap](docs/osm-roadmap.md).
 
 ## Checks
 

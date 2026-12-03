@@ -157,21 +157,22 @@ export function addWorldObjects(world,objects,profile=null){
 
   // All items in a bucket share kind+color; check if they also share geometry.
   const sameSize=items.every(o=>o.size[0]===items[0].size[0]&&o.size[1]===items[0].size[1]&&o.size[2]===items[0].size[2]);
+  const scalableBox=kind.startsWith('bench-')||kind.startsWith('stair-')||kind.startsWith('footbridge-');
 
-  if(kind==='hay-bale'||((sameSize||kind==='tree'||kind==='rock')&&items.length>=2)){
+  if(kind==='hay-bale'||((scalableBox||sameSize||kind==='tree'||kind==='rock')&&items.length>=2)){
    // Instance them all.
-   const geom=getGeometry(kind,kind==='tree'?{size:[1,1,1]}:items[0]);
+   const geom=getGeometry(kind,kind==='tree'||scalableBox?{size:[1,1,1]}:items[0]);
    const mat=new Material(matOpts(color,{vertexColors:kind==='hay-bale'}));
    const mesh=new T.InstancedMesh(geom,mat,items.length);
    mesh.name=`instanced-${kind}`;
    mesh.castShadow=true;mesh.receiveShadow=true;
-   const euler=new T.Euler();
+   const euler=new T.Euler(0,0,0,'YXZ');
    for(let i=0;i<items.length;i++){
     const o=items[i];
     _pos.fromArray(o.position);
     euler.set(0,kind==='rock'?o.position[0]*2.13+o.position[2]*.73:o.yaw??0,kind==='rock'?0:(o.angle??0));
     _quat.setFromEuler(euler);
-    if(kind==='tree'||kind==='rock'||kind==='hay-bale')_scale.fromArray(o.size);else _scale.set(1,1,1);
+    if(kind==='tree'||kind==='rock'||kind==='hay-bale'||scalableBox)_scale.fromArray(o.size);else _scale.set(1,1,1);
     _mat.compose(_pos,_quat,_scale);
     mesh.setMatrixAt(i,_mat);
    }
@@ -188,7 +189,7 @@ export function addWorldObjects(world,objects,profile=null){
     if(kind==='rock'){
      mesh.scale.fromArray(o.size);
      mesh.rotation.y=o.position[0]*2.13+o.position[2]*.73;
-    }else mesh.rotation.z=o.angle??0;
+    }else mesh.rotation.set(0,o.yaw??0,o.angle??0,'YXZ');
     world.add(mesh);
    }
   }

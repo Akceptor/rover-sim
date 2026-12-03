@@ -451,7 +451,7 @@ async function saveOsmSettings(ws,message){
 async function prepareOverlay(terrain,worldLoad=false,refreshStreetDetails=false){
  if(config.osm===false)return {overlay:null,mesh:null,status:{status:'disabled'}};
  osmStatus={status:'loading',hold:worldLoad||!worldStarted,message:!worldLoad&&worldStarted?'Downloading OpenStreetMap · applies on next world load':'Loading OpenStreetMap roads and buildings · physics held'};
- const result=await loadOsmOverlay(terrain,{...config.osm,endpoint:osmEndpointFor(terrain).endpoint,timeoutMs:osmPreferences.timeoutMs,signal:terrainAbort.signal,refreshStreetDetails});
+ const result=await loadOsmOverlay(terrain,{...config.osm,endpoint:osmEndpointFor(terrain).endpoint,timeoutMs:osmPreferences.timeoutMs,signal:terrainAbort.signal,refreshStreetDetails,refreshFurniture:refreshStreetDetails});
  return prepareOverlayResult(terrain,result);
 }
 function prepareOverlayResult(terrain,result){
