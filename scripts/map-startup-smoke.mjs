@@ -18,7 +18,9 @@ try{
  browser=await chromium.launch({channel,headless:true});
  const failures=[];
  for(const fault of smokeOnly?['none']:['none','missing-library','partial-init','setWorld','select','setPicking','update']){
-  const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage(),errors=[],diagnostics=[];
+  const context=await browser.newContext({viewport:smokeOnly?{width:1100,height:800}:{width:1440,height:1000}});
+  if(smokeOnly)await context.addInitScript(()=>localStorage.setItem('graphicsQuality','performance'));
+  const page=await context.newPage(),errors=[],diagnostics=[];
   page.on('pageerror',error=>errors.push(error.message));
   const driveCommands=[];
   if(smokeOnly)page.on('websocket',socket=>socket.on('framesent',({payload})=>{
@@ -63,7 +65,8 @@ try{
     const startCoordinates=await readCoordinates(),{mapPosition:startPoint,position:before}=await state();
     const coordinateValues=startCoordinates.match(/-?\d+\.\d{7}/g)?.map(Number);
     assert.ok(coordinateValues?.length===2&&Math.abs(coordinateValues[0]-startPoint.lat)<.000001&&Math.abs(coordinateValues[1]-startPoint.lon)<.000001,`Displayed ${startCoordinates}; expected ${JSON.stringify(startPoint)}`);
-    await page.locator('#viewport').click();
+    await page.locator('#viewport').focus();
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'viewport');
     await page.keyboard.down('w');
     await page.keyboard.down('ArrowRight');
     try{
@@ -109,7 +112,9 @@ try{
    console.log(`${fault}: live backend, preset loading, timing, camera stream and controls passed`);
   }catch(error){
    const status=await page.locator('#connection').textContent();
-   console.error(`${fault}: ${error.stack}\nconnection: ${status}\npage errors: ${[...new Set(errors)].join('; ')}`);
+   const backend=await fetch(url+'/api/state',{signal:AbortSignal.timeout(2000)})
+    .then(response=>`HTTP ${response.status}`,error=>error.message);
+   console.error(`${fault}: ${error.stack}\nconnection: ${status}\nbackend: ${backend}\npage errors: ${[...new Set(errors)].join('; ')}`);
    failures.push(fault);
   }finally{await context.close();await group?.stop();}
  }
