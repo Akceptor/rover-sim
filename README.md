@@ -93,6 +93,8 @@ Run `npm.cmd ci` after updating to install the bundled map library. Basemap tile
 
 ## Terrain, weather and internet access
 
+The playground and imported maps add simulated wheel-scale stones, ribs and shallow ruts around the start. On open ground, drive roughly 2.4 m straight from spawn to try the first patch. Mapped roads, buildings and water can displace that patch.
+
 - **Elevation** normally comes from Google GEM-15, a 15 m bare-earth elevation model. When its coverage is missing or insufficient, the importer automatically tries Copernicus GLO-30 at the same coordinates. This 30 m surface model can include buildings and vegetation in its elevation values. The browser and physics use the same terrain mesh.
 - **Ground colours** come from historical Copernicus Sentinel-2 imagery. The simulator generates trees, rocks and close-up surface detail.
 - **Bundled presets work offline** after installation. A new custom start needs internet access and available elevation coverage. The importer fetches GEM-15 from Google Cloud Storage or Copernicus GLO-30 from AWS and looks up Sentinel-2 scenes through Element 84 Earth Search. If imagery is unavailable or has missing pixels, custom starts use procedural ground colour. Valid patches are saved under `.run/terrain-cache/` for offline reuse at the same coordinates.
@@ -124,7 +126,7 @@ Choose **Vehicle → Load vehicle** beside the location controls. The HUD shows 
 
 | Profile ID | Model | Mass | Wheelbase / track centres | Wheel / track radius | Speed limit |
 | --- | --- | --- | --- | --- | --- |
-| `mn168` | Small front-steered 4WD crawler (default) | 3 kg | 0.30 / 0.26 m | 0.065 m | 1.2 m/s |
+| `mn168` | Small front-steered 4WD crawler (default) | 1.5 kg | 0.215 / 0.125 m | 0.041 m | 1.2 m/s |
 | `heavy-crawler` | Larger front-steered expedition crawler | 9 kg | 0.46 / 0.38 m | 0.095 m | 1.5 m/s |
 | `tracked-crawler` | Independently driven twin tracks | 7 kg | 0.34 m between tracks | 0.075 m | 0.85 m/s |
 

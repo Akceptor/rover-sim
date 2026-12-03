@@ -85,6 +85,26 @@ export function addWorldObjects(world,objects,profile=null){
   }
  }
 
+ for(const [key,{kind,color,items}] of buckets){
+  if(kind!=='wheel-terrain')continue;
+  const vertices=[],indices=[];
+  for(const item of items){
+   const offset=vertices.length/3;
+   vertices.push(...item.vertices);
+   for(const index of item.indices)indices.push(offset+index);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh=new T.Mesh(geometry,new Material(matOpts(color)));
+  mesh.name=kind;
+  mesh.castShadow=true;
+  mesh.receiveShadow=true;
+  world.add(mesh);
+  buckets.delete(key);
+ }
+
  for(const [form,items] of crowns.entries()){
   if(!items.length)continue;
   const {width,height,offset}=crownForms[form];

@@ -64,7 +64,7 @@ test('tracked spawn follows track radius, and multi-ray prototype crosses the ra
  const custom=resolveVehicle({profile:'tracked-crawler',trackGeometry:{radius:.09}}),track=await Physics.create(custom,false);
  try{assert.equal(track.spawnHeight(),custom.suspension+.09);}finally{track.free();}
  for(const model of ['ray','multi-ray']){
-  const p=await Physics.create({profile:'mn168',engineForce:2.25,contactModel:model},false);
+  const p=await Physics.create({profile:'mn168',wheelRadius:.05,engineForce:2.25,contactModel:model},false);
   try{run(p,2);p.world.createCollider(R.ColliderDesc.cuboid(.25,.012,1).setTranslation(.8,.012,0));const s=run(p,7,.7);assert.ok(s.position.y>.05&&s.position.y<.3);assert.ok(model==='ray'?s.position.x<1:s.position.x>2,`${model}: ${s.position.x}`);}finally{p.free();}
  }
 });

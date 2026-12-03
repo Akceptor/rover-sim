@@ -136,7 +136,7 @@ export function createCrawler(c){
   const tread=new T.InstancedMesh(new T.BoxGeometry(r*.17,r*.14,tyreWidth*.31),materials.rubber,28*3);tread.castShadow=true;tread.receiveShadow=true;spin.add(tread);
   for(let n=0;n<28;n++)for(let row=0;row<3;row++){
    const a=(n+(row===1 ? .42 : 0))*2*Math.PI/28;
-   transform.position.set(Math.cos(a)*r*.95,Math.sin(a)*r*.95,(row-1)*tyreWidth*.33);transform.rotation.set(0,row===1?0:(row===0?-.22:.22),a-Math.PI/2);transform.updateMatrix();tread.setMatrixAt(n*3+row,transform.matrix);
+   transform.position.set(Math.cos(a)*r*.926,Math.sin(a)*r*.926,(row-1)*tyreWidth*.33);transform.rotation.set(0,row===1?0:(row===0?-.22:.22),a-Math.PI/2);transform.updateMatrix();tread.setMatrixAt(n*3+row,transform.matrix);
   }
   for(const side of [-1,1]){
    const sidewall=mesh(new T.TorusGeometry(r*.76,r*.19,8,32),materials.rubber,spin);sidewall.position.z=side*tyreWidth*.34;

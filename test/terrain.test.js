@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validateTerrain,terrainMesh,terrainHeight,terrainApproximationWarning} from '../src/terrain.js';
+import R from '@dimforge/rapier3d-compat';
+import {validateTerrain,terrainMesh,terrainHeight,terrainObjects,terrainApproximationWarning} from '../src/terrain.js';
 import {Physics} from '../src/physics.js';
 import {loadConfig} from '../src/config.js';
 const slope=()=>({version:1,name:'Test slope',size:3,spacing:2,heights:[-.3,-.1,.1,-.2,0,.2,-.1,.1,.3],home:{lat:50,lon:30,alt:150},attribution:'Synthetic test terrain'});
@@ -22,10 +23,26 @@ test('Rapier wheels settle on the shared terrain mesh and reset above it',async(
  try{
   for(let i=0;i<300;i++)p.step(.01,0,0);
   const s=p.state();assert.ok(s.wheels.every(w=>w.contact));
-  const clearance=s.position.y-terrainHeight(slope(),s.position.x,s.position.z);assert.ok(clearance>.08&&clearance<.3);assert.ok(Math.abs(s.rotation.x)+Math.abs(s.rotation.z)>.02);
+  const clearance=s.position.y-terrainHeight(slope(),s.position.x,s.position.z);assert.ok(clearance>p.c.wheelRadius+.025&&clearance<.3);assert.ok(Math.abs(s.rotation.x)+Math.abs(s.rotation.z)>.02);
   assert.ok(Math.abs(Math.hypot(...s.sensor.imu.accel_body)-9.80665)<.2);
   p.reset();assert.equal(p.state().position.x,0);assert.equal(p.state().position.z,0);
  }finally{p.free();}
+});
+
+test('wheel-scale patches put a collider at the rendered surface',async()=>{
+ const terrain={...slope(),spacing:5};
+ const patch=terrainObjects(terrain).find(object=>object.kind==='wheel-terrain');
+ const middle=(patch.vertices.length/3-1)/2*3;
+ const [x,y,z]=patch.vertices.slice(middle,middle+3);
+ assert.ok(y-terrainHeight(terrain,x,z)>.03);
+ const physics=await Physics.create(loadConfig().vehicle,true,terrain);
+ try{
+  physics.step(.01,0,0);
+  const ray=new R.Ray({x,y:y+1,z},{x:0,y:-1,z:0});
+  const hit=physics.world.castRay(ray,2,true);
+  assert.ok(hit);
+  assert.ok(Math.abs(hit.timeOfImpact-1)<.001);
+ }finally{physics.free();}
 });
 
 test('bundled terrain is complete, attributed and selected consistently with SITL home',async()=>{
@@ -43,7 +60,6 @@ test('bundled terrain is complete, attributed and selected consistently with SIT
 });
 
 test('terrain boundaries tolerate rounding for valid decimal grid spacing',async()=>{
- const {terrainObjects}=await import('../src/terrain.js');
  for(const spacing of [7.3,15.1]){
   const t={...slope(),size:129,spacing,heights:Array(129*129).fill(0)};
   assert.ok(terrainObjects(t).length>0);

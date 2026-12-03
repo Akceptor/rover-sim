@@ -18,10 +18,12 @@ test('stock MN168 matches the overall dimensions and clearances at its settled r
   const state=p.state(),near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<.002,`${actual} vs ${expected}`);
   v.update(state);v.model.position.copy(state.position);
   const bounds=new T.Box3().setFromObject(v.model,true);
-  near(bounds.max.x-bounds.min.x,.367);near(bounds.max.z-bounds.min.z,.16);near(bounds.max.y,.175);
+  near(bounds.max.x-bounds.min.x,.367);near(bounds.max.z-bounds.min.z,.164);near(bounds.max.y,.166);
+  const wheelBounds=new T.Box3().setFromObject(v.wheels[0].spin,true);
+  near(wheelBounds.max.y-wheelBounds.min.y,.082);
   near(state.wheels[0].x-state.wheels[2].x,.215);
-  near(state.position.y-c.height/2,.055);
-  near(new T.Box3().setFromObject(v.model.getObjectByName('axle-housing')).min.y,.035);
+  near(state.position.y-c.height/2,.046);
+  near(new T.Box3().setFromObject(v.model.getObjectByName('axle-housing')).min.y,.029);
   assert.equal(p.body.mass(),1.5);
  }finally{v.dispose();p.free();}
 });

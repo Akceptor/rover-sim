@@ -25,6 +25,11 @@ export class Physics {
     this.sidewalkHandles=new Set();
     this.detailHalf=terrain?(terrain.size-1)*terrain.spacing/2:50;
     for(const o of (terrain?(obstacles?terrainObjects(terrain,overlay,geometry?.water):[]):(obstacles?playground:playground.slice(0,1)))){
+      if(o.kind==='wheel-terrain'){
+        const shape=R.ColliderDesc.trimesh(Float32Array.from(o.vertices),Uint32Array.from(o.indices),R.TriMeshFlags.FIX_INTERNAL_EDGES);
+        this.world.createCollider(shape.setFriction(.9));
+        continue;
+      }
       const [x,y,z]=o.position,bale=o.kind==='hay-bale',a=bale?Math.PI/2:o.angle??0;
       const s=Math.sin(a/2),c=Math.cos(a/2),yaw=(o.yaw??0)/2,syaw=Math.sin(yaw),cyaw=Math.cos(yaw);
       const body=this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x,y,z).setRotation({x:syaw*s,y:syaw*c,z:cyaw*s,w:cyaw*c}));
