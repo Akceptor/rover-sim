@@ -5,7 +5,11 @@ import {roadMaterial,roadMaterials} from './road-materials.js';
 // ways crossing a patch. Runtime queries inspect only their own cell's segments.
 export function createRoadIndex(overlay,terrain){
  const landcoverAt=createLandcoverIndex(overlay?.landcover,terrain);
- const fallback=(x,z)=>roadMaterials[landcoverAt(x,z)?.material??'ground'];
+ const plazaAt=createLandcoverIndex(overlay?.plazas?.map(plaza=>{
+  const material=roadMaterial(plaza);
+  return {...plaza,priority:material.priority,surfaceMaterial:{...material,road:true,offset:.032}};
+ }),terrain);
+ const fallback=(x,z)=>plazaAt(x,z)?.surfaceMaterial??roadMaterials[landcoverAt(x,z)?.material??'ground'];
  if(!overlay?.roads.length||!terrain)return fallback;
  const half=(terrain.size-1)*terrain.spacing/2,cell=Math.max(16,half*2/64),cells=new Map();
  const key=(i,j)=>`${i},${j}`,coord=v=>Math.floor((v+half)/cell);

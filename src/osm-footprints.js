@@ -4,7 +4,8 @@ function distanceSegment(x,z,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],d=dx*dx+dz*dz,
 function nearRing(r,x,z,radius){return r.some((p,i)=>distanceSegment(x,z,p,r[(i+1)%r.length])<=radius);}
 export function overlayOccupies(o,x,z,radius=0){
  if(!o)return false;
- return o.buildings.some(b=>(insideRing(b.outer,x,z)&&!b.holes.some(r=>insideRing(r,x,z)))||[b.outer,...b.holes].some(r=>nearRing(r,x,z,radius)))||o.roads.some(r=>r.points.slice(1).some((p,i)=>distanceSegment(x,z,r.points[i],p)<=r.width/2+radius))||barrierOccupies(o.barriers,x,z,radius);
+ const occupies=b=>(insideRing(b.outer,x,z)&&!b.holes.some(r=>insideRing(r,x,z)))||[b.outer,...b.holes].some(r=>nearRing(r,x,z,radius));
+ return o.buildings.some(occupies)||(o.plazas??[]).some(occupies)||o.roads.some(r=>r.points.slice(1).some((p,i)=>distanceSegment(x,z,r.points[i],p)<=r.width/2+radius))||barrierOccupies(o.barriers,x,z,radius);
 }
 
 export function barrierOccupies(barriers,x,z,radius=0){

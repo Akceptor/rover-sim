@@ -7,6 +7,7 @@ import {osm,terrain} from './fixtures/osm.js';
 import {processOsm,buildingHeight,overlayGeometry,overlayOccupies,overlayKey,terrainProjection} from '../src/osm.js';
 import {loadOsmOverlay,overpassQuery} from '../src/osm-cache.js';
 import {terrainHeight,terrainObjects} from '../src/terrain.js';
+import {createRoadIndex} from '../src/road-index.js';
 
 test('OSM uses importer projection: +X north, +Z east at the exact terrain origin',()=>{
  const project=terrainProjection({lat:50,lon:30});
@@ -31,6 +32,55 @@ test('split and reversed multipolygon members preserve courtyard and suppress me
 test('roads select supported classes, skip bridges/tunnels and retain width and surface',()=>{
  const o=processOsm(osm,terrain);assert.deepEqual(o.roads.map(r=>r.highway),['residential','track','footway']);
  assert.equal(o.roads[0].width,5);assert.equal(o.roads[0].paved,true);assert.equal(o.roads[1].paved,false);
+});
+test('mapped building parts replace the outline and raised pitched roofs match collision geometry',async()=>{
+ const nodes=osm.elements.filter(e=>e.type==='node'&&[1,2,3,4].includes(e.id));
+ const elements=[...nodes,
+  {type:'way',id:10,nodes:[1,2,3,4,1],tags:{building:'yes','building:colour':'#bb8877'}},
+  {type:'way',id:11,nodes:[1,2,3,4,1],tags:{'building:part':'yes',height:'10',min_height:'4','roof:shape':'gabled','roof:height':'2','roof:colour':'#664433'}}];
+ const overlay=processOsm({elements},terrain),geometry=overlayGeometry(overlay,terrain);
+ assert.deepEqual(overlay.buildings.map(b=>b.id),['way/11']);
+ const b=geometry.buildings[0];
+ assert.equal(b.bottom,4);
+ assert.equal(b.top,8);
+ assert.equal(b.wallColour,'#bb8877');
+ assert.equal(b.roofColour,'#664433');
+ assert.equal(Math.max(...b.roof.filter((_,i)=>i%3===1)),10);
+ const {default:R}=await import('@dimforge/rapier3d-compat');
+ const {Physics}=await import('../src/physics.js'),{loadConfig}=await import('../src/config.js');
+ const p=await Physics.create(loadConfig().vehicle,false,terrain,overlay,geometry);
+ try{
+  p.step(.01,0,0);
+  const ray=(y,dy)=>p.world.castRay(new R.Ray({x:10,y,z:0},{x:0,y:dy,z:0}),20,true);
+  assert.ok(Math.abs(ray(15,-1).timeOfImpact-5)<1e-4);
+  assert.ok(Math.abs(ray(1,1).timeOfImpact-3)<1e-4);
+ }finally{p.free();}
+});
+test('mapped plaza holes and paths produce the same surface transitions in scenery and physics',()=>{
+ const {elements}=structuredClone(osm);
+ const relation=elements.find(e=>e.type==='relation');
+ relation.tags={type:'multipolygon',highway:'pedestrian',surface:'paving_stones'};
+ elements.find(e=>e.type==='way'&&e.id===10).tags={};
+ const overlay=processOsm({elements},terrain),mesh=overlayGeometry(overlay,terrain);
+ const surfaceAt=createRoadIndex(overlay,terrain),plaza=mesh.roads.find(r=>r.area);
+ assert.equal(plaza.material,'paved');
+ assert.equal(surfaceAt(6,5).id,'paved');
+ assert.equal(surfaceAt(9,3).id,'ground');
+ assert.equal(surfaceAt(6,0).id,'asphalt');
+ assert.equal(surfaceAt(0,12).id,'gravel');
+ for(let i=0;i<plaza.vertices.length;i+=9){
+  const [a,,b,c,,d,e,,f]=plaza.vertices.slice(i,i+9);
+  assert.ok(!((a+c+e)/3>7.01&&(a+c+e)/3<11.99&&Math.abs((b+d+f)/3)<3.99));
+ }
+});
+test('mapped lowered kerbs reduce the sidewalk height at the crossing',()=>{
+ const nodes=osm.elements.filter(e=>e.type==='node'&&[1,2,3,4].includes(e.id));
+ const elements=[...nodes,{type:'way',id:10,nodes:[1,2,3,4,1],tags:{building:'yes'}}];
+ const build=map=>overlayGeometry(processOsm({elements:map},terrain),terrain).buildings[0].sidewalk;
+ const lowered=build([...elements,{type:'node',id:99,lat:3.5/110574.2758,lon:0,tags:{kerb:'lowered'}}]);
+ const baseline=build(elements);
+ assert.equal(lowered.length,baseline.length);
+ assert.ok(lowered.some((v,i)=>i%3===1&&baseline[i]>.06&&v<.005));
 });
 test('building mesh and prisms preserve holes; roads lie exactly above terrain triangles on slopes',()=>{
  const t={...terrain,heights:terrain.heights.map((_,i)=>{const x=Math.floor(i/33)-16,z=i%33-16;return x*z*.02;})};

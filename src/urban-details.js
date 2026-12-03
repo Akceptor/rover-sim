@@ -38,7 +38,7 @@ function strip(drape,vertices,a,b,c,d,ha,hb,hc,hd){
  }
 }
 
-export function buildingDetails(building,top,drape,blocked,inBounds){
+export function buildingDetails(building,top,drape,blocked,inBounds,kerbHeightAt=()=>curbHeight){
  const ring=building.outer.filter((p,i,r)=>Math.hypot(p[0]-r.at(i-1)[0],p[1]-r.at(i-1)[1])>.001);
  if(ring.length<3)return {};
  if(area(ring)<0)ring.reverse();
@@ -76,7 +76,8 @@ export function buildingDetails(building,top,drape,blocked,inBounds){
  }
  for(const [i,{at,u,v,m,enabled,tangent,length}] of panels.entries()){
   if(!enabled)continue;
-  const low=panels.at(i-1).enabled?curbHeight:0,high=panels[(i+1)%panels.length].enabled?curbHeight:0;
+  const low=panels.at(i-1).enabled?kerbHeightAt(at(u,sidewalkWidth)):0;
+  const high=panels[(i+1)%panels.length].enabled?kerbHeightAt(at(v,sidewalkWidth)):0;
   strip(drape,sidewalk,at(u,0),at(v,0),at(v,sidewalkWidth),at(u,sidewalkWidth),low,high,high,low);
   strip(drape,curb,at(u,sidewalkWidth),at(v,sidewalkWidth),at(v,sidewalkWidth+curbWidth),at(u,sidewalkWidth+curbWidth),low,high,0,0);
   if(low&&high&&length>=1&&i%7===2){

@@ -15,6 +15,7 @@ import {createLandcoverIndex} from './landcover.js';
 import {addUtility,buildingDetails,utilityGeometry} from './urban-details.js';
 import {processStreetNodes,streetGeometry} from './osm-streets.js';
 import {processFurniture} from './osm-furniture.js';
+import {buildingTags,shapedRoof} from './osm-buildings.js';
 export {overlayOccupies} from './osm-footprints.js';
 
 export const OSM_SCHEMA=1;
@@ -35,26 +36,50 @@ export function processOsm(data,t,{defaultHeight=6}={}){
  const project=terrainProjection(t.home),nodes=new Map(),ways=new Map(),consumed=new Set(),h=(t.size-1)*t.spacing/2;
  for(const e of data.elements){if(e.type==='node'&&Number.isFinite(e.lat)&&Number.isFinite(e.lon))nodes.set(e.id,project(e.lat,e.lon));if(e.type==='way')ways.set(e.id,e);}
  const ring=ids=>{const r=ids.map(id=>nodes.get(id));return r.every(Boolean)&&Math.abs(area(r))>.01?r:null;};
- const buildings=[],roads=[];
- const addBuilding=(id,outer,holes,tags)=>{
+ const buildings=[],parts=[],roads=[],plazas=[];
+ const building=tags=>tags.building&&tags.building!=='no';
+ const buildingPart=tags=>tags['building:part']&&tags['building:part']!=='no';
+ const plaza=tags=>!((tags.bridge&&tags.bridge!=='no')||(tags.tunnel&&tags.tunnel!=='no'))&&
+  (['pedestrian','footway','path','cycleway'].includes(tags.highway)&&tags.area==='yes'||
+   ['pedestrian','footway','path','cycleway'].includes(tags['area:highway'])||
+   tags.highway==='pedestrian'&&tags.type==='multipolygon'&&tags.area!=='no');
+ const addFeature=(id,outer,holes,tags)=>{
   if(!outer||Math.min(...outer.map(p=>p[0]))>h||Math.max(...outer.map(p=>p[0]))< -h||Math.min(...outer.map(p=>p[1]))>h||Math.max(...outer.map(p=>p[1]))< -h)return;
-  buildings.push({id,outer,holes,height:buildingHeight(tags,defaultHeight)});
+  if(plaza(tags)){
+   const surface={id,outer,holes,paved:true,...normalizeRoadTags(tags)};
+   surface.paved=roadMaterial(surface).paved;
+   plazas.push(surface);
+  }
+  if(building(tags)||buildingPart(tags)){
+   const height=buildingHeight(tags,defaultHeight);
+   (buildingPart(tags)?parts:buildings).push({id,outer,holes,height,...buildingTags(tags,height)});
+  }
  };
- for(const rel of data.elements.filter(e=>e.type==='relation'&&e.tags?.type==='multipolygon'&&e.tags.building&&e.tags.building!=='no')){
+ for(const rel of data.elements.filter(e=>e.type==='relation'&&e.tags?.type==='multipolygon'&&(building(e.tags)||buildingPart(e.tags)||plaza(e.tags)))){
   const members=rel.members??[],parts=role=>members.filter(m=>m.type==='way'&&(m.role||'outer')===role).map(m=>ways.get(m.ref)?.nodes).filter(Boolean);
   const outers=stitch(parts('outer')).map(ring).filter(Boolean),inners=stitch(parts('inner')).map(ring).filter(Boolean);
-  if(outers.length){for(const m of members)consumed.add(m.ref);for(const [i,outer]of outers.entries())addBuilding(`relation/${rel.id}${i?`/${i}`:''}`,outer,inners.filter(r=>insideRing(outer,...r[0])),rel.tags);}
+  if(outers.length){for(const m of members)consumed.add(m.ref);for(const [i,outer]of outers.entries())addFeature(`relation/${rel.id}${i?`/${i}`:''}`,outer,inners.filter(r=>insideRing(outer,...r[0])),rel.tags);}
  }
  for(const w of ways.values()){
   const tags=w.tags??{};
-  if(tags.building&&tags.building!=='no'&&!consumed.has(w.id)&&w.nodes?.length>=4&&w.nodes[0]===w.nodes.at(-1))addBuilding(`way/${w.id}`,ring(w.nodes.slice(0,-1)),[],tags);
-  if(!Object.hasOwn(roadWidths,tags.highway)||tags.area==='yes'||(tags.bridge&&tags.bridge!=='no')||(tags.tunnel&&tags.tunnel!=='no'))continue;
+  if((building(tags)||buildingPart(tags)||plaza(tags))&&(!consumed.has(w.id)||buildingPart(tags))&&w.nodes?.length>=4&&w.nodes[0]===w.nodes.at(-1))addFeature(`way/${w.id}`,ring(w.nodes.slice(0,-1)),[],tags);
+  if(!Object.hasOwn(roadWidths,tags.highway)||tags.area==='yes'||plaza(tags)||(tags.bridge&&tags.bridge!=='no')||(tags.tunnel&&tags.tunnel!=='no'))continue;
   // Split on missing nodes rather than drawing across incomplete data.
   const materialTags=normalizeRoadTags(tags);
   let points=[];const flush=()=>{if(points.length>=2){const road={id:`way/${w.id}/${roads.length}`,highway:tags.highway,points,width:metres(tags.width)??roadWidths[tags.highway],paved:materialTags.surface?!unpaved.has(materialTags.surface):!['track','path','footway'].includes(tags.highway),...materialTags};if(materialTags.surface||materialTags.tracktype)road.paved=roadMaterial(road).paved;roads.push(road);}points=[];};
   for(const id of w.nodes??[]){const p=nodes.get(id);if(!p){flush();continue;}if(!points.length||Math.hypot(p[0]-points.at(-1)[0],p[1]-points.at(-1)[1])>.001)points.push(p);}flush();
  }
- return {version:OSM_SCHEMA,key:overlayKey(t,OSM_SCHEMA,defaultHeight),buildings,roads,streets:processStreetNodes(data.elements,nodes,h),furniture:processFurniture(data.elements,nodes,h),water:processWater(data,t,nodes,ways,ring),...processLandcover(data,t,nodes,ways,ring),barriers:processBarriers(data,t,nodes,ways)};
+ const outlineAt=createLandcoverIndex(buildings,t),replaced=new Set();
+ for(const part of parts){
+  const center=part.outer.reduce(([x,z],p)=>[x+p[0]/part.outer.length,z+p[1]/part.outer.length],[0,0]);
+  const parent=outlineAt(...center);
+  if(!parent)continue;
+  replaced.add(parent.id);
+  part.anchor=parent.outer[0];
+  part.wallColour??=parent.wallColour;
+  part.roofColour??=parent.roofColour;
+ }
+ return {version:OSM_SCHEMA,key:overlayKey(t,OSM_SCHEMA,defaultHeight),buildings:[...buildings.filter(b=>!replaced.has(b.id)),...parts],roads,plazas,streets:processStreetNodes(data.elements,nodes,h),furniture:processFurniture(data.elements,nodes,h),water:processWater(data,t,nodes,ways,ring),...processLandcover(data,t,nodes,ways,ring),barriers:processBarriers(data,t,nodes,ways)};
 }
 function sample(t,x,z){const h=(t.size-1)*t.spacing/2;return terrainHeight(t,Math.max(-h,Math.min(h,x)),Math.max(-h,Math.min(h,z)));}
 function buildingGeometry(b,t){
@@ -67,12 +92,23 @@ function buildingGeometry(b,t){
  const minX=Math.max(0,Math.floor((Math.min(...b.outer.map(p=>p[0]))+h)/t.spacing)),maxX=Math.min(t.size-1,Math.ceil((Math.max(...b.outer.map(p=>p[0]))+h)/t.spacing));
  const minZ=Math.max(0,Math.floor((Math.min(...b.outer.map(p=>p[1]))+h)/t.spacing)),maxZ=Math.min(t.size-1,Math.ceil((Math.max(...b.outer.map(p=>p[1]))+h)/t.spacing));
  for(let i=minX;i<=maxX;i++)for(let j=minZ;j<=maxZ;j++){const x=i*t.spacing-h,z=j*t.spacing-h;consider(x,z);}
- const bottom=low-.3,top=high+b.height,vertices=[],indices=[],prisms=[];
+ const datum=b.anchor?sample(t,...b.anchor):high;
+ const bottom=b.minHeight?datum+b.minHeight:Math.min(low,datum)-.3;
+ const rise=b.roofHeight??Math.min(3,(b.height-(b.minHeight??0))/4);
+ const panels=b.roofShape?shapedRoof(b,datum+b.height-rise,rise):null;
+ const top=datum+b.height-(panels?rise:0),vertices=[],indices=[],prisms=[];
  for(const [x,z]of points)vertices.push(x,bottom,z);for(const [x,z]of points)vertices.push(x,top,z);
  const n=points.length;
  for(const tri of triangles){const [a,c,d]=tri;indices.push(a+n,d+n,c+n);prisms.push([...tri.flatMap(i=>[points[i][0],bottom,points[i][1]]),...tri.flatMap(i=>[points[i][0],top,points[i][1]])]);}
  let offset=0;for(const r of rings){for(let i=0;i<r.length;i++){const a=offset+i,c=offset+(i+1)%r.length;indices.push(a,c,a+n,c,c+n,a+n);}offset+=r.length;}
- return {id:b.id,vertices,indices,prisms,bottom,top,height:b.height};
+ const roof=[];
+ for(const panel of panels??[]){
+  const projected=area(panel.map(([x,,z])=>[x,z]));
+  const ordered=projected>0?[...panel].reverse():panel;
+  roof.push(...ordered.flat());
+  if(Math.abs(projected)>1e-6)prisms.push([...ordered.flatMap(([x,,z])=>[x,top-.02,z]),...ordered.flat()]);
+ }
+ return {id:b.id,vertices,indices,prisms,bottom,top,height:b.height-(b.minHeight??0)-(panels?rise:0),roof,wallColour:b.wallColour,roofColour:b.roofColour,minHeight:b.minHeight};
 }
 // Convex polygon clipping against a CCW terrain triangle in local north/east space.
 function clip(poly,triangle){let out=poly;for(let i=0;i<3&&out.length;i++){const a=triangle[i],b=triangle[(i+1)%3],side=p=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);const input=out;out=[];let prev=input.at(-1),sp=side(prev);for(const p of input){const s=side(p);if((s>=0)!==(sp>=0)){const f=sp/(sp-s);out.push([prev[0]+f*(p[0]-prev[0]),prev[1]+f*(p[1]-prev[1])]);}if(s>=0)out.push(p);prev=p;sp=s;}}return out;}
@@ -126,6 +162,12 @@ function roadGeometry(r,t,blocked){
  for(const p of r.points)drape(Array.from({length:16},(_,i)=>[p[0]+radius*Math.cos(i*Math.PI/8),p[1]+radius*Math.sin(i*Math.PI/8)]),t,vertices);
  return {id:r.id,paved:r.paved,material:material.id,vertices,utilities,...(shoulders.length?{shoulders,grass}:{})};
 }
+function plazaGeometry(plaza,t){
+ const {outer,holes}=plaza,points=[outer,...holes].flat(),vertices=[];
+ const triangles=ShapeUtils.triangulateShape(outer.map(p=>new Vector2(...p)),holes.map(r=>r.map(p=>new Vector2(...p))));
+ for(const triangle of triangles)drape(triangle.map(i=>points[i]),t,vertices,.032);
+ return {id:plaza.id,area:true,paved:plaza.paved,material:roadMaterial(plaza).id,vertices};
+}
 function mappedGrass(o,t,water){
  if(!o.landcover?.some(a=>a.kind==='grass'))return [];
  const surfaceAt=createRoadIndex(o,t),waterAt=createWaterIndex(water,t),points=[];
@@ -146,10 +188,24 @@ export function overlayGeometry(o,t){
  const half=(t.size-1)*t.spacing/2;
  const inBounds=([x,z])=>Math.abs(x)<=half&&Math.abs(z)<=half;
  const blocked=(x,z)=>buildingAt(x,z)||waterAt(x,z);
+ const kerbs=new Map(),cell=2;
+ for(const p of o.streets?.loweredKerbs??[]){
+  const key=p.map(v=>Math.floor(v/cell)).join(',');
+  if(!kerbs.has(key))kerbs.set(key,[]);
+  kerbs.get(key).push(p);
+ }
+ const kerbHeightAt=([x,z])=>{
+  let distance=cell;
+  const i=Math.floor(x/cell),j=Math.floor(z/cell);
+  for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){
+   for(const [a,b] of kerbs.get(`${i+di},${j+dj}`)??[])distance=Math.min(distance,Math.hypot(x-a,z-b));
+  }
+  return .07*Math.max(0,Math.min(1,distance-.95));
+ };
  const buildings=o.buildings.map(b=>{
   const mesh=buildingGeometry(b,t);
   const occupied=([x,z])=>blocked(x,z)||roadAt(x,z).road;
-  return {...mesh,...buildingDetails(b,mesh.top,(poly,out,height)=>drape(poly,t,out,height),occupied,inBounds)};
+  return b.minHeight?mesh:{...mesh,...buildingDetails({...b,height:mesh.height},mesh.top,(poly,out,height)=>drape(poly,t,out,height),occupied,inBounds,kerbs.size?kerbHeightAt:undefined)};
  });
- return {buildings,roads:o.roads.map(r=>roadGeometry(r,t,([x,z])=>blocked(x,z))),streets:streetGeometry(o,t,(poly,out,height)=>drape(poly,t,out,height),blocked),landcover:o.landcover??[],grass:mappedGrass(o,t,water),trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water};
+ return {buildings,roads:[...(o.plazas??[]).map(p=>plazaGeometry(p,t)),...o.roads.map(r=>roadGeometry(r,t,([x,z])=>blocked(x,z)))],streets:streetGeometry(o,t,(poly,out,height)=>drape(poly,t,out,height),blocked),landcover:o.landcover??[],grass:mappedGrass(o,t,water),trees:o.trees??[],barriers:barrierGeometry(o.barriers,t),water};
 }

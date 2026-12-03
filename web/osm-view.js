@@ -139,9 +139,12 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
    }
    for(let i=-3;i<=3;i++)balconyPart(balcony,'a:rail',0x535657,.04,.92,.04,i*.365,.46,-.51);
   }
-  const surfaces=buildingSurfaces(b),style=buildingStyle(b.id),p0=surfaces.walls.positions;
+  const surfaces=buildingSurfaces(b),style=buildingStyle(b.id),[x,,z]=b.vertices;
   for(const [kind,part]of [['windows',surfaces.walls],['roof',surfaces.roof],['base',surfaces.foundation]]){
-   const map=buildingTexture(style,kind),target=batch(`b:${kind}:${map.uuid}`,p0[0],p0[2],()=>material(`b:${kind}:${map.uuid}`,()=>new Material({map,...(useBump&&kind==='windows'?{bumpMap:map,bumpScale:.018}:{}),...(lambert?{}:{roughness:.92}),side:T.DoubleSide})));
+   if(!part.positions.length)continue;
+   const color=b[kind==='roof'?'roofColour':'wallColour'];
+   const map=buildingTexture(style,kind),key=`b:${kind}:${map.uuid}:${color??''}`;
+   const target=batch(key,x,z,()=>material(key,()=>new Material({map,...(color?{color}:{}),...(useBump&&kind==='windows'?{bumpMap:map,bumpScale:.018}:{}),...(lambert?{}:{roughness:.92}),side:T.DoubleSide})));
    push(target.positions,part.positions);push(target.uv,part.uv);
   }
   const door=surfaces.door;
@@ -154,6 +157,7 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
   }
  }
  for(const r of overlay.roads){
+  if(!r.vertices.length)continue;
   utilities(r.utilities);
   if(r.shoulders?.length){
    const makeShoulder=()=>material('s:gravel',()=>new Material({
@@ -173,7 +177,8 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
    addTuft(grass[i],grass[i+1],grass[i+2]);
   }
   const surface=Object.hasOwn(roadMaterials,r.material)?r.material:(r.paved?'paved':'unpaved');
-  const target=batch(`r:${surface}`,r.vertices[0],r.vertices[2],()=>material(`r:${surface}`,()=>{const m=new Material({map:roadTexture(r.paved,surface),...(lambert?{}:{roughness:1}),side:T.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});m.userData.roadPaved=!!r.paved;m.userData.roadSurface=surface;return m;}));
+  const key=`r:${surface}${r.area?':area':''}`;
+  const target=batch(key,r.vertices[0],r.vertices[2],()=>material(key,()=>{const m=new Material({map:roadTexture(r.paved,surface),...(lambert?{}:{roughness:1}),side:T.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});m.userData.roadPaved=!!r.paved;m.userData.roadSurface=surface;return m;}));
   push(target.positions,r.vertices);push(target.uv,roadUV(r.vertices));
  }
  balconyBox.dispose();
@@ -187,7 +192,11 @@ export function addOsmOverlay(world,overlay,terrain,profile=null){
    world.userData.roadsideDetail.push(object);
   }
   if(b.key[0]==='s')object.renderOrder=1;
-  if(b.key[0]==='b'||b.key[0]==='a')object.castShadow=true;if(b.key[0]==='r')object.renderOrder=1+roadMaterials[b.key.slice(2)].priority/100;
+  if(b.key[0]==='b'||b.key[0]==='a')object.castShadow=true;
+  if(b.key[0]==='r'){
+   const [,surface,area]=b.key.split(':');
+   object.renderOrder=(area ? .5 : 1)+roadMaterials[surface].priority/100;
+  }
   world.add(object);
  }
 }

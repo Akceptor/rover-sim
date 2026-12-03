@@ -127,7 +127,12 @@ member ways are joined in either direction; incomplete rings are skipped rather
 than artificially closed. Invalid/unavailable map data never replaces terrain.
 
 Buildings use bundled plaster, brick and concrete textures, window frames and
-sills, decorative doors and textured flat roofs. Styles are stable per building
+sills, decorative doors and textured roofs. Mapped façade and roof colours tint
+these textures. Simple convex four-sided footprints support gabled, hipped,
+pyramidal and skillion roofs with matching colliders. Other footprints use flat
+roofs. Building parts inside an outline replace the outline and use a shared
+ground reference, with raised parts respecting `min_height` or
+`building:min_level`. Styles are stable per building
 and vary across a patch. These are plausible generic facades, not photographs of
 the mapped buildings. The material atlas is included under `assets/textures/`
 and requires no downloads. Render-only UVs preserve the footprint and courtyard
@@ -146,7 +151,15 @@ is checked for 0.6 m of clearance from building footprints.
 
 Roads include primary, secondary, tertiary, unclassified, residential, living
 streets, service roads, tracks, paths, footways, cycleways and pedestrian streets.
-Motorways, construction, steps, area highways, bridges and tunnels are skipped.
+Closed pedestrian areas and supported path areas use their mapped surface for
+rendering and grip. Their polygon holes stay open, and linear paths and roads
+take precedence where they overlap. Mapped lowered or flush kerbs ease nearby
+generated sidewalk edges. Motorways, construction, bridges and tunnels are
+skipped by the road layer.
+
+Existing offline snapshots still load. Use **Refresh OSM** to fetch these
+details for a cached location. If driving has started, reload the location to
+apply the refreshed geometry.
 Road width uses a valid `width` in metres/feet or a class default (1.5–9 m).
 `surface` chooses a material-specific road palette. Round joins/caps overlap at
 intersections without gaps; overlapping road materials have a deterministic draw

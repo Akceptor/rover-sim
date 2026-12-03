@@ -10,6 +10,7 @@ import {hasOsmFeatures} from './osm-features.js';
 import {validRoadTags} from './road-materials.js';
 import {validStreetNodes} from './osm-streets.js';
 import {validFurniture} from './osm-furniture.js';
+import {validBuildingTags} from './osm-buildings.js';
 const root=fileURLToPath(new URL('..',import.meta.url));
 function overpassError(status){
  if(status===406)return 'Overpass access rejected (406); check endpoint access and application identification';
@@ -17,7 +18,7 @@ function overpassError(status){
  if([502,503,504].includes(status))return `Overpass temporarily unavailable (${status}); retry later`;
  return `Overpass HTTP ${status}`;
 }
-export function overpassQuery(t){const box=geographicBounds(t).join(',');return `[out:json][timeout:25];(way[building](${box});relation[building][type=multipolygon](${box});way[highway](${box});node[amenity=bench](${box});node[highway~"^(crossing|street_lamp)$"](${box});nwr[landuse~"^(forest|grass|meadow|farmland|reservoir|basin)$"](${box});nwr[natural~"^(wood|scrub|grassland|water)$"](${box});nwr[waterway~"^(riverbank|river|stream|canal|drain|ditch)$"](${box});node[natural=tree](${box});way[natural=tree_row](${box});node[barrier~"^(gate|lift_gate|entrance|bollard|block)$"](${box});way[barrier~"^(wall|retaining_wall|fence|gate|lift_gate|entrance)$"](${box}););(._;>;);out body;`;}
+export function overpassQuery(t){const box=geographicBounds(t).join(',');return `[out:json][timeout:25];(way[building](${box});way["building:part"](${box});relation["building:part"][type=multipolygon](${box});relation[building][type=multipolygon](${box});way[highway](${box});wr["area:highway"~"^(pedestrian|footway|path|cycleway)$"](${box});relation[highway~"^(pedestrian|footway|path|cycleway)$"][type=multipolygon](${box});node[kerb~"^(lowered|flush)$"](${box});node[amenity=bench](${box});node[highway~"^(crossing|street_lamp)$"](${box});nwr[landuse~"^(forest|grass|meadow|farmland|reservoir|basin)$"](${box});nwr[natural~"^(wood|scrub|grassland|water)$"](${box});nwr[waterway~"^(riverbank|river|stream|canal|drain|ditch)$"](${box});node[natural=tree](${box});way[natural=tree_row](${box});node[barrier~"^(gate|lift_gate|entrance|bollard|block)$"](${box});way[barrier~"^(wall|retaining_wall|fence|gate|lift_gate|entrance)$"](${box}););(._;>;);out body;`;}
 export function validateOsmOverlay(o,t,{defaultHeight=6}={}){
  const key=overlayKey(t,OSM_SCHEMA,defaultHeight);
  if(o?.version!==OSM_SCHEMA||o.key!==key||!Array.isArray(o.buildings)||!Array.isArray(o.roads))throw Error('Invalid OSM cache');
@@ -27,6 +28,8 @@ export function validateOsmOverlay(o,t,{defaultHeight=6}={}){
  if(!validBarrierFields(o))throw Error('Invalid OSM cache barriers');
  if(!validWaterFields(o))throw Error('Invalid OSM cache water');
  if(!validLandcoverFields(o))throw Error('Invalid OSM cache landcover/trees');
+ if(!o.buildings.every(b=>validBuildingTags(b,point)))throw Error('Invalid OSM cache building tags');
+ if(o.plazas!==undefined&&(!Array.isArray(o.plazas)||!o.plazas.every(p=>p&&typeof p.id==='string'&&ring(p.outer)&&Array.isArray(p.holes)&&p.holes.every(ring)&&typeof p.paved==='boolean'&&validRoadTags(p))))throw Error('Invalid OSM cache pedestrian areas');
  if(!o.roads.every(validRoadTags))throw Error('Invalid OSM cache road tags');
  if(!validStreetNodes(o.streets,point))throw Error('Invalid OSM cache street details');
  if(!validFurniture(o.furniture,point))throw Error('Invalid OSM cache furniture');
@@ -42,7 +45,7 @@ export async function loadOsmOverlay(t,{cacheDir=path.join(root,'.run/osm-cache'
   try{
    signal?.throwIfAborted();
    const cached=valid(JSON.parse(await fs.readFile(candidate,'utf8')));
-   if((!refreshStreetDetails||cached.streets)&&(!refreshFurniture||cached.furniture))return result(cached,true,bundled);
+   if((!refreshStreetDetails||cached.streets&&cached.plazas)&&(!refreshFurniture||cached.furniture))return result(cached,true,bundled);
   }catch(error){if(signal?.aborted)throw error;}
  }
  let temp;

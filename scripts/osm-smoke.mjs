@@ -34,6 +34,15 @@ for(const [i,[north,east]] of field.entries()){
  surfaceFixture.elements.push({type:'node',id:3100+i,lat:north/110574.2758,lon:east/111319.4908});
 }
 surfaceFixture.elements.push({type:'way',id:3110,nodes:[3100,3101,3102,3103,3100],tags:{landuse:'farmland'}});
+const mappedCityFeatures=[
+ {id:3200,outline:[[42,12],[48,12],[48,22],[42,22]],tags:{highway:'pedestrian',area:'yes',surface:'paving_stones'}},
+ {id:3210,outline:[[50,12],[57,12],[57,22],[50,22]],tags:{building:'yes',height:'8','roof:shape':'gabled','roof:height':'2','roof:colour':'#843c2e'}},
+];
+for(const {id,outline,tags} of mappedCityFeatures){
+ const nodes=outline.map(([north,east],i)=>({type:'node',id:id+i+1,lat:north/110574.2758,lon:east/111319.4908}));
+ const ids=nodes.map(node=>node.id);
+ surfaceFixture.elements.push(...nodes,{type:'way',id,nodes:[...ids,ids[0]],tags});
+}
 try{
  overpass=http.createServer((req,res)=>{req.resume();res.setHeader('Content-Type','application/json');res.end(JSON.stringify(surfaceFixture));});overpass.listen(0,'127.0.0.1');await once(overpass,'listening');
  const t=live?JSON.parse(await fs.readFile(live)): {...fixture,heights:fixture.heights.map((_,i)=>(Math.floor(i/33)-16)*(i%33-16)*.02)};
@@ -68,7 +77,7 @@ try{
  const geometry=await page.evaluate(async()=>{
   const {fpvOutput}=await import('/app.js'),roads=[],shoulders=[],buildings=[],urban=new Set();
   fpvOutput.scene.traverse(o=>{
-   if(o.name.startsWith('osm-roads:'))roads.push(Array.from(o.geometry.attributes.position.array));
+   if(o.name.startsWith('osm-roads:'))roads.push({area:o.name.includes(':area|'),vertices:Array.from(o.geometry.attributes.position.array)});
    if(o.name.startsWith('osm-shoulders:'))shoulders.push(Array.from(o.geometry.attributes.position.array));
    if(o.name.startsWith('osm-buildings:'))buildings.push({name:o.name,vertices:o.geometry.attributes.position.count,kind:o.name.split(':')[1]});
    if(o.geometry?.attributes.position?.count&&/^osm-(sidewalks|balconies|utilities):/.test(o.name))urban.add(o.name.split('|')[0]);
@@ -77,6 +86,8 @@ try{
  });
  assert.ok(geometry.roads.length&&geometry.buildings.length);for(const kind of ['windows','roof','base'])assert.ok(geometry.buildings.some(b=>b.kind===kind),`${kind} batch`);
  if(!live){
+  assert.ok(geometry.roads.some(r=>r.area),'plaza surface reaches the browser');
+  assert.ok(geometry.buildings.some(b=>b.kind==='roof'&&b.name.includes('#843c2e')),'mapped roof colour reaches the browser');
   const bales=await page.evaluate(async()=>{
    const {fpvOutput}=await import('/app.js'),mesh=fpvOutput.scene.getObjectByName('instanced-hay-bale');
    return mesh?.isInstancedMesh?mesh.count:0;
@@ -137,12 +148,12 @@ try{
    return {near,far:grass.visible};
   });
   assert.deepEqual(detail,{near:true,far:false},'meadow grass is visible close up and culled at distance');
-  const materials=await page.evaluate(async()=>{const {fpvOutput}=await import('/app.js'),{roadMaterials}=await import('/road-materials.js');const result=[];fpvOutput.scene.traverse(o=>{if(o.name.startsWith('osm-roads:')){const id=o.material.userData.roadSurface;result.push({id,order:o.renderOrder,priority:roadMaterials[id]?.priority,pixel:Array.from(o.material.map.image.getContext('2d').getImageData(64,64,1,1).data)});}});return result;});
+  const materials=await page.evaluate(async()=>{const {fpvOutput}=await import('/app.js'),{roadMaterials}=await import('/road-materials.js');const result=[];fpvOutput.scene.traverse(o=>{if(o.name.startsWith('osm-roads:')){const id=o.material.userData.roadSurface;result.push({id,area:o.name.includes(':area|'),order:o.renderOrder,priority:roadMaterials[id]?.priority,pixel:Array.from(o.material.map.image.getContext('2d').getImageData(64,64,1,1).data)});}});return result;});
   for(const surface of surfaceTypes)assert.ok(materials.some(m=>m.id===surface),`${surface} texture is installed`);
   assert.equal(new Set(materials.map(m=>m.pixel.join(','))).size,surfaceTypes.length,'each mapped material has a distinct palette');
-  assert.ok(materials.every(m=>Math.abs(m.order-(1+m.priority/100))<1e-10),'road draw priority agrees with contact lookup');
+  assert.ok(materials.every(m=>Math.abs(m.order-((m.area?.5:1)+m.priority/100))<1e-10),'road draw priority agrees with contact lookup');
  }
- for(const vertices of [...geometry.roads,...geometry.shoulders])for(let i=0;i<vertices.length;i+=3){const [x,y,z]=vertices.slice(i,i+3);assert.ok(Math.abs(y-terrainHeight(t,x,z)-.035)<.001,'road and shoulder meshes follow the exact terrain surface');}
+ for(const {vertices,area} of [...geometry.roads,...geometry.shoulders.map(vertices=>({vertices}))])for(let i=0;i<vertices.length;i+=3){const [x,y,z]=vertices.slice(i,i+3);assert.ok(Math.abs(y-terrainHeight(t,x,z)-(area?.032:.035))<.001,'road, plaza and shoulder meshes follow the exact terrain surface');}
  await page.screenshot({path:live?'.run/osm-town/fpv.png':'.run/osm-fixture-fpv.png'});
  if(!live){
   await page.locator('#viewport').click();await page.keyboard.down('w');await delay(9500);await page.keyboard.up('w');

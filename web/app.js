@@ -1,4 +1,5 @@
 import * as T from '/three.js';
+import {addCoins} from '/coin-view.js';
 import {terrainHeight,terrainApproximationWarning} from '/terrain.js';
 import {createVideoLoss} from '/video-loss.js';
 import {updateWater} from '/water-view.js';
@@ -48,7 +49,7 @@ const weatherView=createWeatherView(scene,renderer,sun,ambient,scenery);const ca
 // Rendering and video capture do not own physics or MAVLink control.
 export const fpvOutput={camera,canvas,renderer,scene};
 function box(size,color,parent=scene){const lambert=graphicsProfile.materialMode==='lambert',Material=lambert?T.MeshLambertMaterial:T.MeshStandardMaterial;const m=new T.Mesh(new T.BoxGeometry(...size),new Material({color,...(lambert?{}:{roughness:.85})}));m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
-let vehicleEffects=null;
+let vehicleEffects=null,coinMeshes=[];
 let state=null,config=null,wheels=[],ws,mode='sitl',lastReceive=0,crawler=null,locations=[],baseLocations=[],locationMode=null,mapChoice=null,vehicleRevision=null,activeVehicleId=null;
 const locationMap=document.documentElement.dataset.cameraOutput?null:createLocationMap({onPick:point=>{mapChoice=point;$('locationSelect').value='map';describeLocation();savedLocations?.selection();}});
 function notice(message){$('notice').textContent=message;$('notice').style.display='block';setTimeout(()=>$('notice').style.display='none',7000);}
@@ -72,7 +73,9 @@ function setup(m){
   crawler=createVehicle(c);rover.add(crawler.model);wheels=crawler.wheels;rover.userData.vehicleRevision=vehicleRevision;
   // Init is resent on reconnect; replace world instead of duplicating objects.
   vehicleEffects?.dispose();
-  if(scene.userData.world){const old=scene.userData.world;scene.remove(old);old.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of Array.isArray(o.material)?o.material:[o.material]){if(o.name==='real-terrain')m.userData.groundMap?.dispose();m.dispose();}}});}const world=new T.Group();scene.userData.world=world;scene.add(world);
+  if(scene.userData.world){const old=scene.userData.world;scene.remove(old);old.traverse(o=>{o.userData.dispose?.();o.geometry?.dispose();if(o.material){for(const m of Array.isArray(o.material)?o.material:[o.material]){if(o.name==='real-terrain')m.userData.groundMap?.dispose();m.dispose();}}});}const world=new T.Group();scene.userData.world=world;scene.add(world);
+  coinMeshes=addCoins(world,m.coinHunt?.active.length);
+  updateCoinHud(m.coinHunt,performance.now());
   scene.userData.terrain=!!m.terrain;
   if(m.terrain)addTerrain(world,m.terrain,renderer,graphicsProfile,createLandcoverIndex(m.overlay?.landcover,m.terrain));
   const groundHeight=m.terrain?(x,z)=>terrainHeight(m.terrain,x,z):()=>0;
@@ -186,8 +189,22 @@ function release(){
 addEventListener('blur',release);viewport.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
 setInterval(sendDriveKeys,40);
 const mount=new T.Vector3(),target=new T.Vector3(),chasePosition=new T.Vector3();let previousTime=0,previousWall=0,ratio=0;
-let effectsTime=performance.now();
+let effectsTime=performance.now(),fpsSince=effectsTime,frames=0;
+function updateCoinHud(hunt,now){
+ for(const [i,coin] of coinMeshes.entries()){
+  const position=hunt?.active[i];
+  coin.visible=!!position;
+  if(position){
+   coin.position.set(position.x,position.y,position.z);
+   coin.rotation.y=now*.00065+i*2.4;
+  }
+ }
+ const label=$('coinCount');
+ const count=String(hunt?.collected??0);
+ if(label.textContent!==count)label.textContent=count;
+}
 function render(){requestAnimationFrame(render);const now=performance.now(),effectsDt=(now-effectsTime)/1000;effectsTime=now;const width=viewport.clientWidth,height=viewport.clientHeight;if(canvas.width!==Math.floor(width*renderer.getPixelRatio())||canvas.height!==Math.floor(height*renderer.getPixelRatio())){renderer.setSize(width,height,false);for(const c of [camera,chase]){c.aspect=width/height;c.updateProjectionMatrix();}}
+  if(state)updateCoinHud(state.coinHunt,now);
   if(state&&config){const s=state,v=config.vehicle;rover.position.copy(s.position);rover.quaternion.copy(s.rotation);crawler.update(s);
     const grounded=s.wheels?.some(w=>w.contact)||s.tracks?.some(t=>t.contacts.some(c=>c.contact));
     vehicleEffects?.update(rover.position,rover.quaternion,s.speed,effectsDt,grounded&&now-lastReceive<500,scene.userData.terrain?s.groundContacts:undefined);
@@ -222,4 +239,10 @@ function render(){requestAnimationFrame(render);const now=performance.now(),effe
   }const activeCamera=$('camera').value==='fpv'?camera:chase;weatherView.update(state?.weather,state?.home,activeCamera,lastReceive);fitFar();scenery.sky.position.copy(activeCamera.position);updateWater(scene.userData.world,now,state?.groundContacts,state?.speed??0);
   updateRoadsideDetail(scene.userData.world,activeCamera,scene.userData.weather?.daylight);
   if(state?.water?.controlsDisabled)videoLoss.render(renderer,now);else renderer.render(scene,activeCamera);cameraVideo.capture(canvas,performance.now());
+ frames++;
+ if(now-fpsSince>=500){
+  $('fps').textContent=Math.round(frames*1000/(now-fpsSince));
+  fpsSince=now;
+  frames=0;
+ }
 }render();

@@ -13,19 +13,20 @@ function isMarkedCrossing(tags){
 }
 
 export function processStreetNodes(elements,nodes,half){
- const crossings=[],lamps=[];
+ const crossings=[],lamps=[],loweredKerbs=[];
  for(const {type,id,tags} of elements){
   if(type!=='node'||!tags)continue;
   const point=nodes.get(id);
   if(!point||point.some(value=>Math.abs(value)>half))continue;
   if(isMarkedCrossing(tags)&&crossings.length<maxStreetNodes)crossings.push(point);
   if(tags.highway==='street_lamp'&&lamps.length<maxStreetNodes)lamps.push(point);
+  if(['lowered','flush'].includes(tags.kerb)&&loweredKerbs.length<maxStreetNodes)loweredKerbs.push(point);
  }
- return {crossings,lamps};
+ return {crossings,lamps,...(loweredKerbs.length?{loweredKerbs}:{})};
 }
 
 export function validStreetNodes(streets,point){
- return streets===undefined||!!streets&&[streets.crossings,streets.lamps].every(nodes=>
+ return streets===undefined||!!streets&&[streets.crossings,streets.lamps,streets.loweredKerbs??[]].every(nodes=>
   Array.isArray(nodes)&&nodes.length<=maxStreetNodes&&nodes.every(point));
 }
 

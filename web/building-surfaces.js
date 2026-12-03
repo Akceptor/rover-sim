@@ -9,7 +9,10 @@ export function buildingSurfaces(b){
  const height=b.height??Math.min(6,b.top-b.bottom),base=Math.max(b.bottom,b.top-height),floors=Math.max(1,Math.round(height/3)),storey=(b.top-base)/floors;
  for(let k=0;k<b.indices.length;k+=3){
   const tri=b.indices.slice(k,k+3);
-  if(tri.every(id=>point(id)[1]===b.top)){for(const id of tri){const p=point(id);roof.positions.push(...p);roof.uv.push(p[0]/4,p[2]/4);}continue;}
+  if(tri.every(id=>point(id)[1]===b.top)){
+   if(!b.roof?.length)for(const id of tri){const p=point(id);roof.positions.push(...p);roof.uv.push(p[0]/4,p[2]/4);}
+   continue;
+  }
   const ids=[...new Set(tri.map(id=>id%n))].sort((a,c)=>a-c);
   if(ids.length===2)edges.set(ids.join(','),ids.map(point));
  }
@@ -26,11 +29,15 @@ export function buildingSurfaces(b){
   const bays=Math.floor(length/2.8),margin=(length-bays*2.8)/2;
   if(bays&&height>=2.4){quad(foundation,0,margin,base,b.top);quad(walls,margin,length-margin,base,b.top,true);quad(foundation,length-margin,length,base,b.top);}
   else quad(foundation,0,length,base,b.top);
-  if(length>=2.5&&height>=2.4&&(!door||length>door.edgeLength)){
+  if(!b.minHeight&&length>=2.5&&height>=2.4&&(!door||length>door.edgeLength)){
    // Place the door on a blank seam between window bays where possible.
    const along=Math.max(.6,Math.min(length-.6,margin+Math.round(bays/2)*2.8));
    door={x:a[0]+dx*along/length,z:a[2]+dz*along/length,base,angle:Math.atan2(-dz,dx),height:2.2,edgeLength:length};
   }
+ }
+ for(let i=0;i<(b.roof?.length??0);i+=3){
+  roof.positions.push(...b.roof.slice(i,i+3));
+  roof.uv.push(b.roof[i]/4,b.roof[i+2]/4);
  }
  return {walls,foundation,roof,door};
 }
